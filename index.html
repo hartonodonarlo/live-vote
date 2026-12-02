@@ -291,9 +291,10 @@ body.present .keys { display: block; }
       <details>
         <summary>How this works</summary>
         <ol>
-          <li>This browser tab <b>is</b> the vote. Phones connect to it directly over the internet, so keep it open and the computer awake while you present.</li>
+          <li>This browser tab <b>is</b> the vote. Phones reach it through free public message relays, so keep it open and the computer awake while you present.</li>
           <li>Votes and results are saved in this browser. Reloading is fine: phones reconnect on their own.</li>
           <li>Phones can be on Wi-Fi or mobile data. They don't need to be on the same network.</li>
+          <li>Questions and votes are encrypted with a key that is only inside the QR code, so the relays can't read them. Don't use it for anything secret all the same.</li>
         </ol>
       </details>
       <div class="btns">
@@ -1578,20 +1579,25 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
     del(k) { try { localStorage.removeItem(k); } catch {} },
   };
   const rid = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); };
-  const PEER_URLS = [
-    'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js',
-    'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js',
-    'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',
+  const MQTT_URLS = [
+    'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js',
+    'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js',
   ];
-  function loadPeer() {
+  // Free public message relays. The host listens on all of them; each phone uses the first that answers.
+  const BROKERS = [
+    'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt',
+    'wss://test.mosquitto.org:8081/mqtt',
+  ];
+  function loadMqtt() {
     return new Promise((resolve, reject) => {
-      const ready = () => window.Peer || (window.peerjs && window.peerjs.Peer);
+      const ready = () => window.mqtt && window.mqtt.connect ? window.mqtt : null;
       if (ready()) return resolve(ready());
       let i = 0;
       const next = () => {
-        if (i >= PEER_URLS.length) return reject(new Error('Could not load the connection library. Check the internet connection.'));
+        if (i >= MQTT_URLS.length) return reject(new Error('Could not load the connection library. Check the internet connection.'));
         const s = document.createElement('script');
-        s.src = PEER_URLS[i++]; s.async = true;
+        s.src = MQTT_URLS[i++]; s.async = true;
         s.onload = () => ready() ? resolve(ready()) : next();
         s.onerror = () => { s.remove(); next(); };
         document.head.appendChild(s);
@@ -1599,6 +1605,31 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       next();
     });
   }
+  const T = { state: r => `lv1/${r}/s`, host: r => `lv1/${r}/h`, phone: (r, v) => `lv1/${r}/p/${v}` };
+  // Messages are encrypted (AES-GCM) with a key that only travels inside the QR link (after #), so the public relays can't read them.
+  const b64u = {
+    enc(bytes) { let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
+    dec(str) { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4)); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; },
+  };
+  const Box = {
+    newKey: () => b64u.enc(crypto.getRandomValues(new Uint8Array(16))),
+    key: k => crypto.subtle.importKey('raw', b64u.dec(k), 'AES-GCM', false, ['encrypt', 'decrypt']),
+    async seal(key, obj) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj))));
+      const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
+      return b64u.enc(out);
+    },
+    async open(key, str) {
+      try {
+        const b = b64u.dec(String(str));
+        const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12));
+        return JSON.parse(new TextDecoder().decode(pt));
+      } catch { return null; }
+    },
+  };
+  const KEY_RE = /^[A-Za-z0-9_-]{22}$/;
+  function banner(msg) { $('banner').textContent = msg; $('banner').hidden = !msg; }
   function setNet(text, cls) { const n = $('net'); n.textContent = text; n.className = 'net ' + (cls || ''); }
   let tt;
   function toast(m) {
@@ -1635,7 +1666,11 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
     const LIMITS = { question: 200, option: 80, maxOptions: 10, maxPolls: 200 };
 
     let roomId = store.get('lv-room');
-    if (!roomId || !/^lv-[a-z0-9]{6,20}$/.test(roomId)) { roomId = 'lv-' + rid(10); store.set('lv-room', roomId); }
+    let roomKey = store.get('lv-key');
+    if (!roomId || !/^lv-[a-z0-9]{6,20}$/.test(roomId) || !KEY_RE.test(roomKey || '')) {
+      roomId = 'lv-' + rid(10); roomKey = Box.newKey();
+      store.set('lv-room', roomId); store.set('lv-key', roomKey);
+    }
     let state = { polls: [], activeId: null };
     try { const s = JSON.parse(store.get('lv-state') || 'null'); if (s && Array.isArray(s.polls)) state = s; } catch {}
     const save = () => store.set('lv-state', JSON.stringify(state));
@@ -1646,13 +1681,13 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
     const here = location.href.split(/[?#]/)[0];
     const isPublic = u => /^https?:\/\//.test(u) && !/^https?:\/\/(localhost|127\.|\[::1\])/i.test(u);
     let base = store.get('lv-base') || (isPublic(here) ? here : '');
-    const joinUrl = () => base ? base + '?join=' + roomId : '';
+    const joinUrl = () => base ? base + '?join=' + roomId + '#' + roomKey : '';
     function refreshAddr() {
       $('roomCode').textContent = roomId.slice(3);
       $('baseInput').value = base;
       $('addrBox').open = !base;
       const u = joinUrl();
-      $('joinBox').innerHTML = u ? `<span>Join at</span><b>${esc(u.replace(/^https?:\/\//, ''))}</b>` : '<span>Add the page address to show a QR code</span>';
+      $('joinBox').innerHTML = u ? `<span>Join at</span><b>${esc(base.replace(/^https?:\/\//, ''))}</b>` : '<span>Add the page address to show a QR code</span>';
       stageSig = ''; render();
     }
     $('baseSave').onclick = () => {
@@ -1723,95 +1758,99 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       if (hit) { save(); changed(); }
     }, 250);
 
-    // ---- connections from phones ----
-    const clients = new Set();
+    // ---- connections from phones, through the public relays ----
+    const seen = new Map();   // voter id -> { at, hits }
+    const brokers = [];       // { url, client, tried }
+    let cryptoKey = null, MqttLib = null, bootId = rid(6);
+    function liveVoters() { const now = Date.now(); let n = 0; for (const v of seen.values()) if (now - v.at < 50000) n++; return n; }
     function publicView(vid) {
       const p = activePoll();
-      if (!p) return { t: 'state', poll: null, now: Date.now() };
+      if (!p) return { t: 'state', poll: null, now: Date.now(), boot: bootId };
       const v = { id: p.id, number: state.polls.indexOf(p) + 1, question: p.question, options: p.options, multi: p.multi, status: p.status, closesAt: p.closesAt || null };
       if (p.status === 'closed') v.results = tally(p);
-      return { t: 'state', poll: v, myVote: (vid && p.votes[vid]) || [], now: Date.now() };
+      const out = { t: 'state', poll: v, now: Date.now(), boot: bootId };
+      if (vid) out.myVote = p.votes[vid] || [];
+      return out;
     }
-    function sendTo(c, force) {
-      const view = publicView(c.vid);
-      const key = JSON.stringify({ ...view, now: 0 });
-      if (!force && key === c.last) return;
-      c.last = key;
-      try { c.conn.send(view); } catch {}
+    async function publishAll(topic, obj) {
+      if (!cryptoKey) return;
+      const msg = await Box.seal(cryptoKey, obj);
+      for (const b of brokers) if (b.client.connected) b.client.publish(topic, msg, { qos: 0 });
+    }
+    async function publishTo(client, topic, obj) {
+      if (!cryptoKey || !client.connected) return;
+      client.publish(topic, await Box.seal(cryptoKey, obj), { qos: 0 });
     }
     let bTimer = null;
     function broadcast() {
       if (bTimer) return;
-      bTimer = setTimeout(() => { bTimer = null; for (const c of clients) sendTo(c); }, 120);
+      bTimer = setTimeout(() => { bTimer = null; publishAll(T.state(roomId), publicView(null)); }, 120);
     }
-    function onConnection(conn) {
-      const vid = conn.metadata && typeof conn.metadata.voter === 'string' && /^[\w-]{6,40}$/.test(conn.metadata.voter) ? conn.metadata.voter : null;
-      if (!vid) { try { conn.close(); } catch {} return; }
-      const c = { conn, vid, last: '', hits: [] };
-      const ready = () => { clients.add(c); sendTo(c, true); render(); };
-      if (conn.open) ready(); else conn.on('open', ready);
-      conn.on('data', d => onMessage(c, d));
-      const gone = () => { if (clients.delete(c)) render(); };
-      conn.on('close', gone); conn.on('error', gone);
-    }
-    function onMessage(c, d) {
-      const now = Date.now();
-      c.hits = c.hits.filter(t => now - t < 5000); c.hits.push(now);
-      if (c.hits.length > 20) return; // ignore floods
+    // heartbeat: phones use it to know the host screen is still there
+    setInterval(() => { publishAll(T.state(roomId), publicView(null)); renderSoon(); }, 15000);
+
+    async function onPhoneMessage(client, payload) {
+      const d = await Box.open(cryptoKey, payload.toString());
       if (!d || typeof d !== 'object') return;
-      if (d.t === 'hello') return sendTo(c, true);
+      const vid = typeof d.voter === 'string' && /^[\w-]{6,40}$/.test(d.voter) ? d.voter : null;
+      if (!vid) return;
+      const now = Date.now();
+      const s = seen.get(vid) || { hits: [] };
+      const isNew = !s.at || now - s.at >= 50000;
+      s.hits = s.hits.filter(t => now - t < 5000); s.hits.push(now); s.at = now; seen.set(vid, s);
+      if (s.hits.length > 20) return; // ignore floods
+      if (isNew) renderSoon();
+      const reply = m => publishTo(client, T.phone(roomId, vid), m);
+      if (d.t === 'hello') return reply(publicView(vid));
       if (d.t !== 'vote') return;
-      const reply = m => { try { c.conn.send(m); } catch {} };
       const p = activePoll();
       if (!p || p.id !== d.pollId) return reply({ t: 'nack', req: d.req, error: 'This vote is no longer active.' });
       if (p.status !== 'open') return reply({ t: 'nack', req: d.req, error: 'Voting has closed.' });
       const ids = [...new Set(Array.isArray(d.optionIds) ? d.optionIds : [])].filter(id => typeof id === 'string' && p.options.some(o => o.id === id));
       if (!ids.length) return reply({ t: 'nack', req: d.req, error: 'Pick an answer.' });
       if (!p.multi && ids.length > 1) return reply({ t: 'nack', req: d.req, error: 'Pick just one answer.' });
-      p.votes[c.vid] = ids;
+      p.votes[vid] = ids;
       save();
       reply({ t: 'ack', req: d.req, pollId: p.id, myVote: ids });
-      // other tabs of the same phone should see the vote too
-      for (const o of clients) if (o !== c && o.vid === c.vid) sendTo(o);
       renderSoon();
     }
 
-    let peer = null, PeerCtor = null, retry = null;
-    async function startPeer() {
-      clearTimeout(retry);
-      try { PeerCtor = PeerCtor || await loadPeer(); }
-      catch (e) { setNet('Offline', ''); banner(e.message); retry = setTimeout(startPeer, 5000); return; }
-      if (peer && !peer.destroyed) peer.destroy();
-      setNet('Connecting…', 'warn');
-      const me = peer = new PeerCtor(roomId, { debug: 0 });
-      me.on('open', () => { if (me !== peer) return; setNet('Online', 'on'); banner(''); });
-      me.on('connection', onConnection);
-      me.on('disconnected', () => {
-        if (me !== peer || me.destroyed) return;
-        setNet('Reconnecting…', 'warn');
-        retry = setTimeout(() => { try { me.reconnect(); } catch { startPeer(); } }, 2000);
-      });
-      me.on('error', err => {
-        if (me !== peer) return;
-        const type = err && err.type;
-        if (type === 'unavailable-id') {
-          setNet('Waiting…', 'warn');
-          banner('This room is still open somewhere else (another tab, or the page was just reloaded). Retrying in a few seconds…');
-          retry = setTimeout(startPeer, 4000);
-        } else if (['network', 'server-error', 'socket-error', 'socket-closed', 'browser-incompatible'].includes(type)) {
-          setNet('Offline', '');
-          banner(type === 'browser-incompatible' ? 'This browser cannot run Live Vote. Use a recent Chrome, Edge, Firefox or Safari.' : 'No connection to the internet. Phones cannot reach this screen until it comes back. Retrying…');
-          retry = setTimeout(startPeer, 4000);
-        }
-      });
+    function netStatus() {
+      const up = brokers.filter(b => b.client.connected).length;
+      if (up) { setNet(up === brokers.length ? 'Online' : `Online (${up} of ${brokers.length} relays)`, 'on'); banner(''); }
+      else if (brokers.every(b => b.tried)) { setNet('Offline', ''); banner('No connection to the internet. Phones cannot reach this screen until it comes back. Retrying…'); }
+      else setNet('Connecting…', 'warn');
     }
-    window.addEventListener('pagehide', () => { try { peer && peer.destroy(); } catch {} });
-    function banner(msg) { $('banner').textContent = msg; $('banner').hidden = !msg; }
+    async function startPeer() {
+      try { MqttLib = MqttLib || await loadMqtt(); }
+      catch (e) { setNet('Offline', ''); banner(e.message); setTimeout(startPeer, 5000); return; }
+      cryptoKey = await Box.key(roomKey);
+      bootId = rid(6); // phones see a new id and check in again straight away
+      for (const b of brokers.splice(0)) { try { b.client.end(true); } catch {} }
+      seen.clear();
+      setNet('Connecting…', 'warn');
+      const room = roomId;
+      for (const url of BROKERS) {
+        const client = MqttLib.connect(url, { clientId: 'lvh_' + rid(12), clean: true, reconnectPeriod: 4000, connectTimeout: 10000, keepalive: 30 });
+        const b = { url, client, tried: false };
+        brokers.push(b);
+        client.on('connect', () => {
+          b.tried = true;
+          client.subscribe(T.host(room), { qos: 0 });
+          publishTo(client, T.state(room), publicView(null));
+          netStatus();
+        });
+        client.on('message', (topic, payload) => { if (room === roomId && topic === T.host(room)) onPhoneMessage(client, payload); });
+        client.on('error', () => { b.tried = true; netStatus(); });
+        client.on('offline', () => { b.tried = true; netStatus(); });
+        client.on('close', () => { b.tried = true; netStatus(); });
+      }
+    }
 
     // ---- view model ----
     let S = null;
     function view() {
-      const connected = new Set([...clients].map(c => c.vid)).size;
+      const connected = liveVoters();
       return {
         now: Date.now(), activeId: state.activeId, connected,
         polls: state.polls.map((p, i) => ({ ...p, number: i + 1, results: tally(p) })),
@@ -2069,9 +2108,9 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
     });
     $('newRoomBtn').onclick = () => {
       if (!confirm('Make a new room code? The current QR code stops working and phones need to scan the new one. Your votes are kept.')) return;
-      roomId = 'lv-' + rid(10); store.set('lv-room', roomId);
-      for (const c of clients) try { c.conn.close(); } catch {}
-      clients.clear(); refreshAddr(); startPeer();
+      roomId = 'lv-' + rid(10); roomKey = Box.newKey();
+      store.set('lv-room', roomId); store.set('lv-key', roomKey);
+      refreshAddr(); startPeer();
     };
     $('wipeBtn').onclick = () => {
       if (!confirm('Delete every vote and all results from this browser? This cannot be undone. Export a CSV first if you want to keep them.')) return;
@@ -2089,14 +2128,19 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
   function phoneMode(hostId) {
     $('voteApp').hidden = false;
     const app = $('voteApp'), dock = $('dock'), dockInner = $('dockInner');
-    if (!/^lv-[a-z0-9]{6,20}$/.test(hostId)) { app.innerHTML = '<div class="wrap"><h1 class="question">This link is not complete.</h1><p class="note">Scan the QR code on the host screen again.</p></div>'; setNet('', ''); return; }
+    const room = hostId, roomKey = decodeURIComponent((location.hash || '').slice(1));
+    if (!/^lv-[a-z0-9]{6,20}$/.test(room) || !KEY_RE.test(roomKey)) { app.innerHTML = '<div class="wrap"><h1 class="question">This link is not complete.</h1><p class="note">Scan the QR code on the host screen again.</p></div>'; setNet('', ''); return; }
 
     let voter = store.get('lv-voter');
     if (!voter || !/^[\w-]{6,40}$/.test(voter)) { voter = 'v-' + rid(16); store.set('lv-voter', voter); }
 
     let data = null, clockOffset = 0, currentId = null, currentStatus = null;
     let selection = new Set(), submitted = [], sending = false, tick = null;
-    let conn = null, peer = null, PeerCtor = null, retryTimer = null, openTimer = null, attempts = 0, phase = 'connecting';
+    let client = null, MqttLib = null, cryptoKey = null, brokerIdx = 0, rotateTimer = null, lastStateAt = 0, lastPingAt = 0, connectedAt = 0, lastBoot = '', phase = 'connecting';
+    const mineKey = 'lv-mine-' + room;
+    let myVotes = {};
+    try { myVotes = JSON.parse(store.get(mineKey) || '{}') || {}; } catch {}
+    const saveMine = () => { const ids = Object.keys(myVotes); if (ids.length > 60) delete myVotes[ids[0]]; store.set(mineKey, JSON.stringify(myVotes)); };
 
     function screen(kind) {
       // connection screens, shown when there is no question to show
@@ -2117,7 +2161,10 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       const p = next.poll;
       const pollChanged = !p || p.id !== currentId;
       const statusChanged = p && p.status !== currentStatus;
-      submitted = next.myVote || [];
+      lastStateAt = Date.now(); banner('');
+      if (next.boot && next.boot !== lastBoot) { const known = lastBoot; lastBoot = next.boot; if (known && !('myVote' in next)) publish({ t: 'hello', voter }).catch(() => {}); }
+      if (p && Array.isArray(next.myVote)) { myVotes[p.id] = next.myVote; saveMine(); }
+      submitted = p ? (myVotes[p.id] || []) : [];
       if (pollChanged) selection = new Set(submitted);
       const first = phase !== 'live';
       phase = 'live';
@@ -2186,7 +2233,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
     const pendingDone = new Map();
     function sendVote() {
       const p = data.poll; if (!p || !selection.size || sending) return;
-      if (!conn || !conn.open) return toast('Not connected to the host yet. Trying again…');
+      if (!client || !client.connected) return toast('Not connected yet. Trying again…');
       sending = true; updateOpen();
       const req = rid(8);
       const fail = 'Your vote didn’t go through. Please try again.';
@@ -2195,12 +2242,12 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
         if (!pendingDone.has(req)) return;
         pendingDone.delete(req); clearTimeout(timer);
         sending = false;
-        if (err) toast(err); else { submitted = myVote; try { navigator.vibrate && navigator.vibrate(30); } catch {} }
+        if (err) toast(err); else { submitted = myVote; myVotes[p.id] = myVote; saveMine(); try { navigator.vibrate && navigator.vibrate(30); } catch {} }
         updateOpen();
       };
       pendingDone.set(req, done);
       timer = setTimeout(() => done(fail), 8000);
-      try { conn.send({ t: 'vote', req, pollId: p.id, optionIds: [...selection] }); } catch { done(fail); }
+      publish({ t: 'vote', voter, req, pollId: p.id, optionIds: [...selection] }).catch(() => done(fail));
     }
     function onData(d) {
       if (!d || typeof d !== 'object') return;
@@ -2212,7 +2259,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
     }
     function renderResults(p) {
       dock.hidden = true;
-      const r = p.results, max = Math.max(0, ...r.counts), mine = new Set(data.myVote || []);
+      const r = p.results, max = Math.max(0, ...r.counts), mine = new Set(myVotes[p.id] || []);
       const top = r.voters && max ? p.options.filter((o, i) => r.counts[i] === max) : [];
       const topPct = r.voters ? Math.round(max / r.voters * 100) : 0;
       app.innerHTML = `
@@ -2236,50 +2283,59 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       requestAnimationFrame(() => requestAnimationFrame(() => app.querySelectorAll('.fill').forEach(f => f.style.width = f.dataset.w + '%')));
     }
 
-    // ---- connection with automatic retry ----
-    function later(kind) {
-      clearTimeout(retryTimer); clearTimeout(openTimer);
-      if (kind) { phase = kind; screen(kind); }
-      const wait = Math.min(2000 + attempts * 1500, 10000); attempts++;
-      retryTimer = setTimeout(connectHost, wait);
+    // ---- connection through the public relays, with automatic fallback ----
+    async function publish(obj) {
+      if (!client || !client.connected) throw new Error('offline');
+      client.publish(T.host(room), await Box.seal(cryptoKey, obj), { qos: 0 });
+      lastPingAt = Date.now();
     }
-    function connectHost() {
-      clearTimeout(retryTimer); clearTimeout(openTimer);
-      if (!peer || peer.destroyed) return startPeer();
-      if (peer.disconnected) { try { peer.reconnect(); } catch { return startPeer(); } return; } // 'open' fires again, then we connect
-      if (conn) { try { conn.close(); } catch {} }
-      const c = conn = peer.connect(hostId, { metadata: { voter }, serialization: 'json', reliable: true });
-      openTimer = setTimeout(() => { if (c === conn && !c.open) { try { c.close(); } catch {} later('hostAway'); } }, 8000);
-      c.on('open', () => { if (c !== conn) return; clearTimeout(openTimer); attempts = 0; setNet('Connected', 'on'); try { c.send({ t: 'hello' }); } catch {} });
-      c.on('data', d => { if (c === conn) onData(d); });
-      c.on('close', () => { if (c !== conn) return; setNet('Reconnecting…', 'warn'); later(); });
-      c.on('error', () => { if (c !== conn) return; setNet('Reconnecting…', 'warn'); later(); });
+    function hostAway() {
+      if (data) banner('The host’s screen isn’t responding right now. This page catches up by itself when it’s back.');
+      else { phase = 'hostAway'; screen('hostAway'); }
     }
-    async function startPeer() {
-      clearTimeout(retryTimer);
-      try { PeerCtor = PeerCtor || await loadPeer(); }
-      catch { setNet('Offline', ''); screen('failed'); retryTimer = setTimeout(startPeer, 6000); return; }
-      if (peer && !peer.destroyed) { try { peer.destroy(); } catch {} }
-      const me = peer = new PeerCtor({ debug: 0 });
-      me.on('open', () => { if (me === peer) connectHost(); });
-      me.on('disconnected', () => { if (me === peer && !me.destroyed && !(conn && conn.open)) later(); });
-      me.on('error', err => {
-        if (me !== peer) return;
-        const type = err && err.type;
-        if (type === 'peer-unavailable') { setNet('Waiting for host', 'warn'); later('hostAway'); }
-        else if (type === 'browser-incompatible') { setNet('', ''); app.innerHTML = '<div class="wrap"><h1 class="question">This browser can’t join.</h1><p class="note">Open the link in Chrome or Safari instead.</p></div>'; }
-        else { setNet('Offline', ''); later(navigator.onLine === false ? 'offline' : undefined); }
+    function connectBroker() {
+      clearTimeout(rotateTimer);
+      if (client) { try { client.end(true); } catch {} }
+      const url = BROKERS[brokerIdx % BROKERS.length];
+      const c = client = MqttLib.connect(url, { clientId: 'lvp_' + rid(12), clean: true, reconnectPeriod: 3000, connectTimeout: 8000, keepalive: 30 });
+      // if this relay doesn't answer, move on to the next one
+      const armRotate = () => { clearTimeout(rotateTimer); rotateTimer = setTimeout(() => { if (c === client && !c.connected) { brokerIdx++; connectBroker(); } }, 12000); };
+      armRotate();
+      c.on('connect', () => {
+        if (c !== client) return;
+        clearTimeout(rotateTimer);
+        connectedAt = Date.now();
+        setNet('Connected', 'on');
+        c.subscribe([T.state(room), T.phone(room, voter)], { qos: 0 }, () => { publish({ t: 'hello', voter }).catch(() => {}); });
       });
+      c.on('message', async (topic, payload) => {
+        if (c !== client) return;
+        const d = await Box.open(cryptoKey, payload.toString());
+        if (d) onData(d);
+      });
+      c.on('offline', () => { if (c !== client) return; setNet('Reconnecting…', 'warn'); armRotate(); });
+      c.on('error', () => {});
+    }
+    // every few seconds: say hello until the host answers, then a light "still here" every 20 s
+    setInterval(() => {
+      if (!client || !client.connected) return;
+      const quiet = Date.now() - Math.max(lastStateAt, connectedAt);
+      if (quiet > 7000 && (phase !== 'live' || quiet > 40000)) { hostAway(); publish({ t: 'hello', voter }).catch(() => {}); }
+      else if (Date.now() - lastPingAt > 20000) publish({ t: 'ping', voter }).catch(() => {});
+    }, 5000);
+    async function start() {
+      try { MqttLib = await loadMqtt(); cryptoKey = await Box.key(roomKey); }
+      catch { setNet('Offline', ''); screen('failed'); setTimeout(start, 6000); return; }
+      connectBroker();
     }
     document.addEventListener('visibilitychange', () => {
-      // phones pause pages when the screen locks: reconnect straight away on return
-      if (document.visibilityState === 'visible' && !(conn && conn.open)) { attempts = 0; connectHost(); }
+      // phones pause pages when the screen locks: catch up straight away on return
+      if (document.visibilityState !== 'visible' || !client) return;
+      if (client.connected) publish({ t: 'hello', voter }).catch(() => {}); else { try { client.reconnect(); } catch {} }
     });
-    window.addEventListener('online', () => { attempts = 0; connectHost(); });
-    window.addEventListener('pagehide', () => { try { peer && peer.destroy(); } catch {} });
 
     screen('connecting');
-    startPeer();
+    start();
   }
 }
 </script>
