@@ -1,0 +1,2287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<title>Live Vote</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap">
+<style>
+/*
+VOICE   lively, quick to read from the back of a room
+IDEA    a ballot slip / ticket stub: flat colour blocks cut into rectangles
+PICTURE the QR card and the result bars are the heroes
+COLOUR  emerald field, pale pink support, black ink; night = deep green-black
+TYPE    Schibsted Grotesk 800 for questions and numbers, regular for the rest
+LAYOUT  host: stage + session rail; phone: one calm column, big targets
+*/
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #04140d);
+  --ink: light-dark(#0b0b0b, #eef7f2);
+  --muted: light-dark(#55605a, #9db3a8);
+  --line: light-dark(#e3e7e5, #1c3529);
+  --panel: light-dark(#f6f8f7, #0a2218);
+  --green: #00a86b;
+  --green-ink: light-dark(#007a4e, #3ddc9c);
+  --green-deep: #006b45;
+  --pink: light-dark(#ffd6e0, #4a2632);
+  --pink-ink: light-dark(#5c1a2c, #ffd6e0);
+  --black: #0b0b0b;
+  --bar: light-dark(#0b0b0b, #cfe3d9);
+  --danger: light-dark(#b42318, #ff8a80);
+  --radius: 14px;
+  --font: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--font); overflow-x: clip; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; min-height: 100dvh; }
+h1, h2, h3 { margin: 0; line-height: 1.08; text-wrap: balance; font-weight: 800; }
+p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+
+.strip { background: var(--black); color: #fff; display: flex; align-items: center; gap: 16px; padding: 10px max(4vw, 16px); padding-top: max(10px, env(safe-area-inset-top)); min-height: 56px; flex-wrap: wrap; }
+.brand { font-weight: 800; font-size: 18px; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }
+.brand i { width: 14px; height: 14px; border-radius: 4px; background: var(--green); display: inline-block; box-shadow: 6px 6px 0 -2px #ffd6e0; }
+.net { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #cfd8d3; }
+.net::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #888; }
+.net.on::before { background: var(--green); } .net.warn::before { background: #ffb020; animation: pulse 1.2s infinite; }
+
+.btn { appearance: none; border: 2px solid transparent; border-radius: 999px; min-height: 44px; padding: 8px 20px; font-weight: 600; cursor: pointer; background: var(--black); color: #fff; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; white-space: nowrap; }
+.btn:hover { filter: brightness(1.12); }
+.btn:focus-visible, .opt:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.btn.green { background: var(--green); color: #fff; }
+.btn.light { background: #fff; color: var(--black); }
+.btn.ghost { background: transparent; color: inherit; border-color: currentColor; }
+.btn.small { min-height: 36px; padding: 4px 14px; font-size: 14px; }
+.btn.danger { background: transparent; color: var(--danger); border-color: currentColor; }
+.btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--panel); color: var(--muted); white-space: nowrap; }
+.chip.live { background: var(--green); color: #fff; }
+.chip.live::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: pulse 1.4s infinite; }
+.chip.closed { background: var(--pink); color: var(--pink-ink); }
+
+.bars { display: grid; gap: 12px; }
+.bar { display: grid; gap: 6px; }
+.bar .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.bar .label { font-weight: 600; overflow-wrap: anywhere; }
+.bar .num { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar .num small { font-weight: 400; color: var(--muted); margin-left: 6px; font-size: .8em; }
+.bar .track { height: 18px; background: var(--panel); border-radius: 6px; overflow: hidden; }
+.bar .fill { height: 100%; width: 0; background: var(--bar); border-radius: 6px; transition: width .9s cubic-bezier(.2,.8,.2,1); }
+.bar.win .fill { background: var(--green); }
+.bar.win .label::after { content: 'Top answer'; margin-left: 8px; font-size: 12px; font-weight: 600; color: #fff; background: var(--green-deep); padding: 1px 8px; border-radius: 999px; vertical-align: 2px; white-space: nowrap; }
+.bar.mine .label::before { content: '✓ '; color: var(--green-ink); }
+
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--black); color: #fff; padding: 10px 18px; border-radius: 999px; font-weight: 600; z-index: 50; box-shadow: 0 8px 30px rgba(0,0,0,.25); max-width: calc(100vw - 32px); }
+.banner { background: var(--pink); color: var(--pink-ink); text-align: center; padding: 8px 16px; font-weight: 600; font-size: 14px; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ================= HOST ================= */
+.strip .join { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #cfd8d3; }
+.strip .join b { color: #fff; font-weight: 600; overflow-wrap: anywhere; }
+.strip .spacer { flex: 1; }
+.strip .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.strip .actions .btn { background: #222; }
+.strip .actions .btn.green { background: var(--green); }
+.layout { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 390px; min-height: 0; }
+.stage { min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.rail { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; max-height: calc(100dvh - 56px); position: sticky; top: 0; }
+body.present .rail, body.present .strip .actions { display: none; }
+body.present .layout { grid-template-columns: 1fr; }
+body.present .stage { min-height: calc(100dvh - 56px); }
+.keys { display: none; color: #9aa5a0; font-size: 13px; }
+body.present .keys { display: block; }
+
+.field { flex: 1; background: var(--green); color: #fff; padding: clamp(24px, 4vw, 56px) max(4vw, 20px); display: grid; gap: clamp(20px, 3vw, 44px); grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.4fr); align-items: center; }
+.qr { background: #fff; color: var(--black); border-radius: 22px; padding: clamp(14px, 1.6vw, 22px); box-shadow: 14px 14px 0 var(--pink); display: grid; gap: 10px; justify-items: center; align-self: center; max-width: 440px; width: 100%; justify-self: center; }
+.qr .code, .mini-qr .code { width: 100%; aspect-ratio: 1; display: block; }
+.qr .code svg, .mini-qr .code svg { width: 100%; height: 100%; display: block; }
+.qr .scan { font-weight: 800; font-size: clamp(18px, 1.8vw, 26px); }
+.qr .url { font-size: clamp(12px, 1vw, 15px); color: #333; overflow-wrap: anywhere; text-align: center; }
+.qr .count { font-size: 14px; color: #55605a; }
+.qr .warn { background: #fff4d6; color: #6b4a00; border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 600; text-align: center; }
+
+.kick { font-weight: 600; opacity: .9; font-size: clamp(15px, 1.3vw, 19px); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.big-q { font-size: clamp(32px, 4.2vw, 64px); margin: 12px 0 24px; overflow-wrap: anywhere; }
+.choices { list-style: none; margin: 0 0 28px; padding: 0; display: grid; gap: 10px; }
+.choices li { background: rgba(255,255,255,.14); border-radius: 12px; padding: 12px 16px; font-size: clamp(17px, 1.6vw, 24px); font-weight: 600; display: flex; gap: 14px; align-items: center; }
+.choices li b { flex: none; width: 34px; height: 34px; border-radius: 9px; background: #fff; color: var(--green-deep); display: grid; place-items: center; font-size: 17px; }
+.live-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
+.ticket { background: var(--black); color: #fff; border-radius: 14px; padding: 12px 22px; display: grid; }
+.ticket b { font-size: clamp(36px, 4vw, 60px); line-height: 1; font-variant-numeric: tabular-nums; }
+.ticket span { font-size: 14px; color: #bfc8c3; }
+.ticket.pink { background: var(--pink); color: #5c1a2c; } .ticket.pink span { color: #7a3a4c; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; align-items: center; }
+.toggle { display: inline-flex; gap: 8px; align-items: center; font-size: 15px; cursor: pointer; min-height: 44px; }
+.toggle input { width: 20px; height: 20px; accent-color: var(--black); }
+.field .bars .track { background: rgba(255,255,255,.2); }
+.field .bars .fill { background: #fff; }
+.field .bar .num small { color: rgba(255,255,255,.75); }
+.field .bar.win .fill { background: var(--black); }
+.idle h1 { font-size: clamp(36px, 5vw, 72px); margin-bottom: 16px; }
+.idle p { font-size: clamp(17px, 1.5vw, 21px); max-width: 560px; opacity: .95; }
+
+.results { flex: 1; padding: clamp(24px, 3.5vw, 52px) max(4vw, 20px); display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: clamp(20px, 3vw, 48px); align-content: start; }
+.results .big-q { font-size: clamp(28px, 3.4vw, 52px); margin: 10px 0 22px; }
+.results .kick { color: var(--muted); opacity: 1; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 28px; }
+.stat { border-radius: var(--radius); padding: 14px 16px; background: var(--panel); }
+.stats .stat:first-child { background: var(--green); color: #fff; }
+.stats .stat:nth-child(2) { background: var(--pink); color: var(--pink-ink); }
+.stat b { display: block; font-size: clamp(22px, 2.4vw, 36px); line-height: 1.1; font-weight: 800; overflow-wrap: break-word; }
+.stat b.word { font-size: clamp(18px, 1.7vw, 26px); hyphens: auto; }
+.stat span { font-size: 14px; opacity: .85; }
+.results .bars { gap: 18px; }
+.results .bar .label { font-size: clamp(17px, 1.6vw, 24px); }
+.results .bar .num { font-size: clamp(20px, 1.9vw, 28px); }
+.results .bar .track { height: clamp(20px, 2.4vw, 32px); }
+.mini-qr { background: #fff; border-radius: 16px; padding: 10px; border: 1px solid var(--line); display: grid; gap: 6px; justify-items: center; align-self: start; color: #111; text-align: center; font-size: 13px; }
+.fine { color: var(--muted); font-size: 14px; margin-top: 18px; }
+
+.rail section { padding: 20px; border-bottom: 1px solid var(--line); }
+.rail h2 { font-size: 20px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.rail label.f { display: block; font-weight: 600; font-size: 14px; margin: 12px 0 6px; }
+.rail textarea, .rail input[type=text], .rail input[type=url], .rail select { width: 100%; border: 2px solid var(--line); border-radius: 10px; padding: 9px 12px; background: var(--bg); font-size: 16px; min-height: 44px; }
+.rail textarea { resize: vertical; min-height: 72px; }
+.optrow { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+.optrow .letter { flex: none; width: 26px; text-align: center; font-weight: 800; color: var(--muted); }
+.icon { appearance: none; border: 0; background: transparent; width: 40px; height: 40px; border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 20px; flex: none; }
+.icon:hover { background: var(--line); color: var(--ink); }
+.presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.presets button { appearance: none; border: 1px dashed var(--muted); background: transparent; border-radius: 999px; padding: 4px 12px; min-height: 32px; font-size: 13px; cursor: pointer; color: var(--muted); }
+.row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
+.check { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 15px; cursor: pointer; }
+.check input { width: 20px; height: 20px; accent-color: var(--green); }
+.formbtns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.err { color: var(--danger); font-weight: 600; font-size: 14px; margin-top: 8px; min-height: 1.2em; }
+.items { display: grid; gap: 10px; }
+.item { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; }
+.item.active { border-color: var(--green); box-shadow: inset 4px 0 0 var(--green); }
+.item .head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.item .n { font-weight: 800; color: var(--muted); font-size: 13px; }
+.item .q { font-weight: 600; overflow-wrap: anywhere; }
+.item .meta { font-size: 13px; color: var(--muted); }
+.item .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.empty { color: var(--muted); font-size: 15px; background: var(--bg); border: 1px dashed var(--line); border-radius: 12px; padding: 16px; }
+.foot { font-size: 14px; color: var(--muted); display: grid; gap: 12px; }
+.foot code { background: var(--bg); padding: 1px 6px; border-radius: 6px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.foot details { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
+.foot summary { cursor: pointer; font-weight: 600; color: var(--ink); min-height: 28px; }
+.foot ol { padding-left: 20px; margin: 8px 0 0; display: grid; gap: 6px; }
+.foot .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+@media (max-width: 1100px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 980px) {
+  .layout { grid-template-columns: 1fr; min-height: auto; }
+  .stage { overflow: visible; min-height: auto; }
+  .rail { border-left: 0; border-top: 1px solid var(--line); max-height: none; position: static; overflow: visible; }
+  .field { grid-template-columns: 1fr; }
+  .field .qr { max-width: 300px; }
+  .results { grid-template-columns: 1fr; }
+  .mini-qr { display: none; }
+}
+@media (max-width: 600px) { .strip .join { display: none; } }
+
+/* ================= PHONE ================= */
+#voteApp { flex: 1; display: flex; flex-direction: column; }
+.wrap { width: 100%; max-width: 560px; margin: 0 auto; padding: 24px max(5vw, 18px) calc(120px + env(safe-area-inset-bottom)); }
+.kicker { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; color: var(--muted); font-weight: 600; font-size: 14px; }
+.question { font-size: clamp(26px, 7vw, 36px); margin-bottom: 22px; overflow-wrap: anywhere; }
+.hint { color: var(--muted); font-size: 14px; margin: -12px 0 16px; }
+.opts { display: grid; gap: 10px; }
+.opt { appearance: none; width: 100%; text-align: left; border: 2px solid var(--line); background: var(--bg); border-radius: var(--radius); padding: 14px 16px; min-height: 60px; display: flex; align-items: center; gap: 14px; cursor: pointer; font-size: 17px; font-weight: 600; transition: border-color .15s, background .15s; }
+.opt .mark { flex: none; width: 26px; height: 26px; border: 2px solid var(--muted); border-radius: 50%; display: grid; place-items: center; }
+.opt.multi .mark { border-radius: 7px; }
+.opt[aria-checked=true] { border-color: var(--green); background: color-mix(in srgb, var(--green) 10%, var(--bg)); }
+.opt[aria-checked=true] .mark { border-color: var(--green); background: var(--green); }
+.opt[aria-checked=true] .mark::after { content: ''; width: 10px; height: 6px; border: 3px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+.opt span:last-child { overflow-wrap: anywhere; }
+.dock { position: fixed; left: 0; right: 0; bottom: 0; padding: 14px max(5vw, 18px) calc(14px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
+.dock .inner { max-width: 560px; margin: 0 auto; display: grid; gap: 8px; }
+.dock .btn { width: 100%; min-height: 54px; font-size: 17px; }
+.sent { display: flex; align-items: center; gap: 10px; color: var(--green-ink); font-weight: 600; font-size: 15px; justify-content: center; text-align: center; }
+.timer { font-variant-numeric: tabular-nums; font-weight: 800; background: var(--pink); color: var(--pink-ink); padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+.timer.low { background: var(--black); color: #fff; }
+.wait { flex: 1; display: grid; grid-template-rows: auto 1fr; }
+.wait .block-a { background: var(--green); color: #fff; padding: 40px max(5vw, 18px) 32px; }
+.wait .block-a h1 { font-size: clamp(30px, 8vw, 44px); max-width: 520px; margin: 0 auto; }
+.wait .block-b { background: var(--pink); color: var(--pink-ink); padding: 28px max(5vw, 18px); }
+.wait .inner { max-width: 520px; margin: 0 auto; display: grid; gap: 18px; }
+.wait.dim .block-a { background: var(--black); }
+.dots { display: flex; gap: 8px; }
+.dots i { width: 12px; height: 12px; border-radius: 50%; background: currentColor; animation: pulse 1.2s infinite; }
+.dots i:nth-child(2) { animation-delay: .2s; } .dots i:nth-child(3) { animation-delay: .4s; }
+.summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 6px 0 22px; }
+.summary .stat b { font-size: 26px; }
+.summary .stat span { color: var(--muted); font-size: 13px; opacity: 1; }
+.note { color: var(--muted); font-size: 14px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<header class="strip">
+  <div class="brand"><i></i>Live Vote</div>
+  <div class="join" id="joinBox" hidden></div>
+  <span class="net warn" id="net">Connecting…</span>
+  <div class="spacer"></div>
+  <div class="keys">Space: close voting / start next · Esc: leave full screen</div>
+  <div class="actions" id="hostActions" hidden>
+    <button class="btn small" id="exportBtn">Export CSV</button>
+    <button class="btn small green" id="presentBtn">Present</button>
+  </div>
+</header>
+<div class="banner" id="banner" hidden></div>
+
+<!-- ============ HOST ============ -->
+<div class="layout" id="hostApp" hidden>
+  <main class="stage" id="stage"></main>
+  <aside class="rail">
+    <section>
+      <h2 id="formTitle">New vote</h2>
+      <form id="form" autocomplete="off">
+        <label class="f" for="question">Question</label>
+        <textarea id="question" maxlength="200" placeholder="What should we name the new warehouse zone?" required></textarea>
+        <label class="f">Answers</label>
+        <div id="optList"></div>
+        <button type="button" class="btn ghost small" id="addOpt">+ Add answer</button>
+        <div class="presets" aria-label="Quick answers">
+          <button type="button" data-p="Yes|No">Yes / No</button>
+          <button type="button" data-p="Yes|No|Not sure">Yes / No / Not sure</button>
+          <button type="button" data-p="1|2|3|4|5">Rate 1–5</button>
+          <button type="button" data-p="Strongly agree|Agree|Neutral|Disagree|Strongly disagree">Agree scale</button>
+        </div>
+        <div class="row2">
+          <div>
+            <label class="f" for="duration">Timer</label>
+            <select id="duration">
+              <option value="0">No timer</option>
+              <option value="15">15 seconds</option>
+              <option value="30">30 seconds</option>
+              <option value="60">1 minute</option>
+              <option value="120">2 minutes</option>
+              <option value="300">5 minutes</option>
+            </select>
+          </div>
+          <label class="check"><input type="checkbox" id="multi"> Allow several answers</label>
+        </div>
+        <div class="formbtns">
+          <button class="btn green" type="submit" data-start="1" id="saveStart">Save &amp; start</button>
+          <button class="btn ghost" type="submit" id="saveDraft">Save for later</button>
+          <button class="btn ghost" type="button" id="cancelEdit" hidden>Cancel</button>
+        </div>
+        <p class="err" id="formErr" role="alert"></p>
+      </form>
+    </section>
+    <section>
+      <h2>Votes <span class="chip" id="countChip">0</span></h2>
+      <div class="items" id="items"></div>
+    </section>
+    <section class="foot">
+      <div>Room <code id="roomCode"></code></div>
+      <details id="addrBox">
+        <summary>Page address for the QR code</summary>
+        <p style="margin:8px 0">Phones open this address. It must be the online copy of this page, for example <code>https://yourname.github.io/live-vote.html</code>.</p>
+        <input type="url" id="baseInput" placeholder="https://…/live-vote.html" aria-label="Online address of this page">
+        <div class="btns" style="margin-top:8px"><button class="btn small" id="baseSave" type="button">Use this address</button></div>
+      </details>
+      <details>
+        <summary>How this works</summary>
+        <ol>
+          <li>This browser tab <b>is</b> the vote. Phones connect to it directly over the internet, so keep it open and the computer awake while you present.</li>
+          <li>Votes and results are saved in this browser. Reloading is fine: phones reconnect on their own.</li>
+          <li>Phones can be on Wi-Fi or mobile data. They don't need to be on the same network.</li>
+        </ol>
+      </details>
+      <div class="btns">
+        <button class="btn small ghost" id="newRoomBtn" type="button">New room code</button>
+        <button class="btn small danger" id="wipeBtn" type="button">Delete everything</button>
+      </div>
+    </section>
+  </aside>
+</div>
+
+<!-- ============ PHONE ============ -->
+<main id="voteApp" hidden></main>
+<div class="dock" id="dock" hidden><div class="inner" id="dockInner"></div></div>
+
+<script>/* QR Code encoder (c) 2009 Kazuhiko Arase, MIT license. Node packaging from qrcode-terminal. */
+var LVQR=(function(){var M={};function require(p){var k=p.replace("./","");return M[k];}
+M["QRMode"]=(function(){var module={exports:{}};var exports=module.exports;
+module.exports = {
+    MODE_NUMBER :       1 << 0,
+    MODE_ALPHA_NUM :    1 << 1,
+    MODE_8BIT_BYTE :    1 << 2,
+    MODE_KANJI :        1 << 3
+};
+
+return module.exports;})();
+M["QRErrorCorrectLevel"]=(function(){var module={exports:{}};var exports=module.exports;
+module.exports = {
+	L : 1,
+	M : 0,
+	Q : 3,
+	H : 2
+};
+
+
+return module.exports;})();
+M["QRMaskPattern"]=(function(){var module={exports:{}};var exports=module.exports;
+module.exports = {
+	PATTERN000 : 0,
+	PATTERN001 : 1,
+	PATTERN010 : 2,
+	PATTERN011 : 3,
+	PATTERN100 : 4,
+	PATTERN101 : 5,
+	PATTERN110 : 6,
+	PATTERN111 : 7
+};
+
+return module.exports;})();
+M["QRMath"]=(function(){var module={exports:{}};var exports=module.exports;
+var QRMath = {
+
+	glog : function(n) {
+	
+		if (n < 1) {
+			throw new Error("glog(" + n + ")");
+		}
+		
+		return QRMath.LOG_TABLE[n];
+	},
+	
+	gexp : function(n) {
+	
+		while (n < 0) {
+			n += 255;
+		}
+	
+		while (n >= 256) {
+			n -= 255;
+		}
+	
+		return QRMath.EXP_TABLE[n];
+	},
+	
+	EXP_TABLE : new Array(256),
+	
+	LOG_TABLE : new Array(256)
+
+};
+	
+for (var i = 0; i < 8; i++) {
+	QRMath.EXP_TABLE[i] = 1 << i;
+}
+for (var i = 8; i < 256; i++) {
+	QRMath.EXP_TABLE[i] = QRMath.EXP_TABLE[i - 4]
+		^ QRMath.EXP_TABLE[i - 5]
+		^ QRMath.EXP_TABLE[i - 6]
+		^ QRMath.EXP_TABLE[i - 8];
+}
+for (var i = 0; i < 255; i++) {
+	QRMath.LOG_TABLE[QRMath.EXP_TABLE[i] ] = i;
+}
+
+module.exports = QRMath;
+
+return module.exports;})();
+M["QRPolynomial"]=(function(){var module={exports:{}};var exports=module.exports;
+var QRMath = require('./QRMath');
+
+function QRPolynomial(num, shift) {
+	if (num.length === undefined) {
+		throw new Error(num.length + "/" + shift);
+	}
+
+	var offset = 0;
+
+	while (offset < num.length && num[offset] === 0) {
+		offset++;
+	}
+
+	this.num = new Array(num.length - offset + shift);
+	for (var i = 0; i < num.length - offset; i++) {
+		this.num[i] = num[i + offset];
+	}
+}
+
+QRPolynomial.prototype = {
+
+	get : function(index) {
+		return this.num[index];
+	},
+	
+	getLength : function() {
+		return this.num.length;
+	},
+	
+	multiply : function(e) {
+	
+		var num = new Array(this.getLength() + e.getLength() - 1);
+	
+		for (var i = 0; i < this.getLength(); i++) {
+			for (var j = 0; j < e.getLength(); j++) {
+				num[i + j] ^= QRMath.gexp(QRMath.glog(this.get(i) ) + QRMath.glog(e.get(j) ) );
+			}
+		}
+	
+		return new QRPolynomial(num, 0);
+	},
+	
+	mod : function(e) {
+	
+		if (this.getLength() - e.getLength() < 0) {
+			return this;
+		}
+	
+		var ratio = QRMath.glog(this.get(0) ) - QRMath.glog(e.get(0) );
+	
+		var num = new Array(this.getLength() );
+		
+		for (var i = 0; i < this.getLength(); i++) {
+			num[i] = this.get(i);
+		}
+		
+		for (var x = 0; x < e.getLength(); x++) {
+			num[x] ^= QRMath.gexp(QRMath.glog(e.get(x) ) + ratio);
+		}
+	
+		// recursive call
+		return new QRPolynomial(num, 0).mod(e);
+	}
+};
+
+module.exports = QRPolynomial;
+
+return module.exports;})();
+M["QRRSBlock"]=(function(){var module={exports:{}};var exports=module.exports;
+var QRErrorCorrectLevel = require('./QRErrorCorrectLevel');
+
+function QRRSBlock(totalCount, dataCount) {
+	this.totalCount = totalCount;
+	this.dataCount  = dataCount;
+}
+
+QRRSBlock.RS_BLOCK_TABLE = [
+
+	// L
+	// M
+	// Q
+	// H
+
+	// 1
+	[1, 26, 19],
+	[1, 26, 16],
+	[1, 26, 13],
+	[1, 26, 9],
+	
+	// 2
+	[1, 44, 34],
+	[1, 44, 28],
+	[1, 44, 22],
+	[1, 44, 16],
+
+	// 3
+	[1, 70, 55],
+	[1, 70, 44],
+	[2, 35, 17],
+	[2, 35, 13],
+
+	// 4		
+	[1, 100, 80],
+	[2, 50, 32],
+	[2, 50, 24],
+	[4, 25, 9],
+	
+	// 5
+	[1, 134, 108],
+	[2, 67, 43],
+	[2, 33, 15, 2, 34, 16],
+	[2, 33, 11, 2, 34, 12],
+	
+	// 6
+	[2, 86, 68],
+	[4, 43, 27],
+	[4, 43, 19],
+	[4, 43, 15],
+	
+	// 7		
+	[2, 98, 78],
+	[4, 49, 31],
+	[2, 32, 14, 4, 33, 15],
+	[4, 39, 13, 1, 40, 14],
+	
+	// 8
+	[2, 121, 97],
+	[2, 60, 38, 2, 61, 39],
+	[4, 40, 18, 2, 41, 19],
+	[4, 40, 14, 2, 41, 15],
+	
+	// 9
+	[2, 146, 116],
+	[3, 58, 36, 2, 59, 37],
+	[4, 36, 16, 4, 37, 17],
+	[4, 36, 12, 4, 37, 13],
+	
+	// 10		
+	[2, 86, 68, 2, 87, 69],
+	[4, 69, 43, 1, 70, 44],
+	[6, 43, 19, 2, 44, 20],
+	[6, 43, 15, 2, 44, 16],
+
+	// 11
+	[4, 101, 81],
+	[1, 80, 50, 4, 81, 51],
+	[4, 50, 22, 4, 51, 23],
+	[3, 36, 12, 8, 37, 13],
+
+	// 12
+	[2, 116, 92, 2, 117, 93],
+	[6, 58, 36, 2, 59, 37],
+	[4, 46, 20, 6, 47, 21],
+	[7, 42, 14, 4, 43, 15],
+
+	// 13
+	[4, 133, 107],
+	[8, 59, 37, 1, 60, 38],
+	[8, 44, 20, 4, 45, 21],
+	[12, 33, 11, 4, 34, 12],
+
+	// 14
+	[3, 145, 115, 1, 146, 116],
+	[4, 64, 40, 5, 65, 41],
+	[11, 36, 16, 5, 37, 17],
+	[11, 36, 12, 5, 37, 13],
+
+	// 15
+	[5, 109, 87, 1, 110, 88],
+	[5, 65, 41, 5, 66, 42],
+	[5, 54, 24, 7, 55, 25],
+	[11, 36, 12],
+
+	// 16
+	[5, 122, 98, 1, 123, 99],
+	[7, 73, 45, 3, 74, 46],
+	[15, 43, 19, 2, 44, 20],
+	[3, 45, 15, 13, 46, 16],
+
+	// 17
+	[1, 135, 107, 5, 136, 108],
+	[10, 74, 46, 1, 75, 47],
+	[1, 50, 22, 15, 51, 23],
+	[2, 42, 14, 17, 43, 15],
+
+	// 18
+	[5, 150, 120, 1, 151, 121],
+	[9, 69, 43, 4, 70, 44],
+	[17, 50, 22, 1, 51, 23],
+	[2, 42, 14, 19, 43, 15],
+
+	// 19
+	[3, 141, 113, 4, 142, 114],
+	[3, 70, 44, 11, 71, 45],
+	[17, 47, 21, 4, 48, 22],
+	[9, 39, 13, 16, 40, 14],
+
+	// 20
+	[3, 135, 107, 5, 136, 108],
+	[3, 67, 41, 13, 68, 42],
+	[15, 54, 24, 5, 55, 25],
+	[15, 43, 15, 10, 44, 16],
+
+	// 21
+	[4, 144, 116, 4, 145, 117],
+	[17, 68, 42],
+	[17, 50, 22, 6, 51, 23],
+	[19, 46, 16, 6, 47, 17],
+
+	// 22
+	[2, 139, 111, 7, 140, 112],
+	[17, 74, 46],
+	[7, 54, 24, 16, 55, 25],
+	[34, 37, 13],
+
+	// 23
+	[4, 151, 121, 5, 152, 122],
+	[4, 75, 47, 14, 76, 48],
+	[11, 54, 24, 14, 55, 25],
+	[16, 45, 15, 14, 46, 16],
+
+	// 24
+	[6, 147, 117, 4, 148, 118],
+	[6, 73, 45, 14, 74, 46],
+	[11, 54, 24, 16, 55, 25],
+	[30, 46, 16, 2, 47, 17],
+
+	// 25
+	[8, 132, 106, 4, 133, 107],
+	[8, 75, 47, 13, 76, 48],
+	[7, 54, 24, 22, 55, 25],
+	[22, 45, 15, 13, 46, 16],
+
+	// 26
+	[10, 142, 114, 2, 143, 115],
+	[19, 74, 46, 4, 75, 47],
+	[28, 50, 22, 6, 51, 23],
+	[33, 46, 16, 4, 47, 17],
+
+	// 27
+	[8, 152, 122, 4, 153, 123],
+	[22, 73, 45, 3, 74, 46],
+	[8, 53, 23, 26, 54, 24],
+	[12, 45, 15, 28, 46, 16],
+
+	// 28
+	[3, 147, 117, 10, 148, 118],
+	[3, 73, 45, 23, 74, 46],
+	[4, 54, 24, 31, 55, 25],
+	[11, 45, 15, 31, 46, 16],
+
+	// 29
+	[7, 146, 116, 7, 147, 117],
+	[21, 73, 45, 7, 74, 46],
+	[1, 53, 23, 37, 54, 24],
+	[19, 45, 15, 26, 46, 16],
+
+	// 30
+	[5, 145, 115, 10, 146, 116],
+	[19, 75, 47, 10, 76, 48],
+	[15, 54, 24, 25, 55, 25],
+	[23, 45, 15, 25, 46, 16],
+
+	// 31
+	[13, 145, 115, 3, 146, 116],
+	[2, 74, 46, 29, 75, 47],
+	[42, 54, 24, 1, 55, 25],
+	[23, 45, 15, 28, 46, 16],
+
+	// 32
+	[17, 145, 115],
+	[10, 74, 46, 23, 75, 47],
+	[10, 54, 24, 35, 55, 25],
+	[19, 45, 15, 35, 46, 16],
+
+	// 33
+	[17, 145, 115, 1, 146, 116],
+	[14, 74, 46, 21, 75, 47],
+	[29, 54, 24, 19, 55, 25],
+	[11, 45, 15, 46, 46, 16],
+
+	// 34
+	[13, 145, 115, 6, 146, 116],
+	[14, 74, 46, 23, 75, 47],
+	[44, 54, 24, 7, 55, 25],
+	[59, 46, 16, 1, 47, 17],
+
+	// 35
+	[12, 151, 121, 7, 152, 122],
+	[12, 75, 47, 26, 76, 48],
+	[39, 54, 24, 14, 55, 25],
+	[22, 45, 15, 41, 46, 16],
+
+	// 36
+	[6, 151, 121, 14, 152, 122],
+	[6, 75, 47, 34, 76, 48],
+	[46, 54, 24, 10, 55, 25],
+	[2, 45, 15, 64, 46, 16],
+
+	// 37
+	[17, 152, 122, 4, 153, 123],
+	[29, 74, 46, 14, 75, 47],
+	[49, 54, 24, 10, 55, 25],
+	[24, 45, 15, 46, 46, 16],
+
+	// 38
+	[4, 152, 122, 18, 153, 123],
+	[13, 74, 46, 32, 75, 47],
+	[48, 54, 24, 14, 55, 25],
+	[42, 45, 15, 32, 46, 16],
+
+	// 39
+	[20, 147, 117, 4, 148, 118],
+	[40, 75, 47, 7, 76, 48],
+	[43, 54, 24, 22, 55, 25],
+	[10, 45, 15, 67, 46, 16],
+
+	// 40
+	[19, 148, 118, 6, 149, 119],
+	[18, 75, 47, 31, 76, 48],
+	[34, 54, 24, 34, 55, 25],
+	[20, 45, 15, 61, 46, 16]
+];
+
+QRRSBlock.getRSBlocks = function(typeNumber, errorCorrectLevel) {
+	
+	var rsBlock = QRRSBlock.getRsBlockTable(typeNumber, errorCorrectLevel);
+	
+	if (rsBlock === undefined) {
+		throw new Error("bad rs block @ typeNumber:" + typeNumber + "/errorCorrectLevel:" + errorCorrectLevel);
+	}
+
+	var length = rsBlock.length / 3;
+	
+	var list = [];
+	
+	for (var i = 0; i < length; i++) {
+
+		var count = rsBlock[i * 3 + 0];
+		var totalCount = rsBlock[i * 3 + 1];
+		var dataCount  = rsBlock[i * 3 + 2];
+
+		for (var j = 0; j < count; j++) {
+			list.push(new QRRSBlock(totalCount, dataCount) );	
+		}
+	}
+	
+	return list;
+};
+
+QRRSBlock.getRsBlockTable = function(typeNumber, errorCorrectLevel) {
+
+	switch(errorCorrectLevel) {
+	case QRErrorCorrectLevel.L :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+	case QRErrorCorrectLevel.M :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+	case QRErrorCorrectLevel.Q :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+	case QRErrorCorrectLevel.H :
+		return QRRSBlock.RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+	default :
+		return undefined;
+	}
+};
+
+module.exports = QRRSBlock;
+
+return module.exports;})();
+M["QRBitBuffer"]=(function(){var module={exports:{}};var exports=module.exports;
+function QRBitBuffer() {
+	this.buffer = [];
+	this.length = 0;
+}
+
+QRBitBuffer.prototype = {
+
+	get : function(index) {
+		var bufIndex = Math.floor(index / 8);
+		return ( (this.buffer[bufIndex] >>> (7 - index % 8) ) & 1) == 1;
+	},
+	
+	put : function(num, length) {
+		for (var i = 0; i < length; i++) {
+			this.putBit( ( (num >>> (length - i - 1) ) & 1) == 1);
+		}
+	},
+	
+	getLengthInBits : function() {
+		return this.length;
+	},
+	
+	putBit : function(bit) {
+	
+		var bufIndex = Math.floor(this.length / 8);
+		if (this.buffer.length <= bufIndex) {
+			this.buffer.push(0);
+		}
+	
+		if (bit) {
+			this.buffer[bufIndex] |= (0x80 >>> (this.length % 8) );
+		}
+	
+		this.length++;
+	}
+};
+
+module.exports = QRBitBuffer;
+
+return module.exports;})();
+M["QR8bitByte"]=(function(){var module={exports:{}};var exports=module.exports;
+var QRMode = require('./QRMode');
+
+function QR8bitByte(data) {
+	this.mode = QRMode.MODE_8BIT_BYTE;
+	this.data = data;
+}
+
+QR8bitByte.prototype = {
+
+	getLength : function() {
+		return this.data.length;
+	},
+	
+	write : function(buffer) {
+		for (var i = 0; i < this.data.length; i++) {
+			// not JIS ...
+			buffer.put(this.data.charCodeAt(i), 8);
+		}
+	}
+};
+
+module.exports = QR8bitByte;
+
+return module.exports;})();
+M["QRUtil"]=(function(){var module={exports:{}};var exports=module.exports;
+var QRMode = require('./QRMode');
+var QRPolynomial = require('./QRPolynomial');
+var QRMath = require('./QRMath');
+var QRMaskPattern = require('./QRMaskPattern');
+
+var QRUtil = {
+
+    PATTERN_POSITION_TABLE : [
+        [],
+        [6, 18],
+        [6, 22],
+        [6, 26],
+        [6, 30],
+        [6, 34],
+        [6, 22, 38],
+        [6, 24, 42],
+        [6, 26, 46],
+        [6, 28, 50],
+        [6, 30, 54],        
+        [6, 32, 58],
+        [6, 34, 62],
+        [6, 26, 46, 66],
+        [6, 26, 48, 70],
+        [6, 26, 50, 74],
+        [6, 30, 54, 78],
+        [6, 30, 56, 82],
+        [6, 30, 58, 86],
+        [6, 34, 62, 90],
+        [6, 28, 50, 72, 94],
+        [6, 26, 50, 74, 98],
+        [6, 30, 54, 78, 102],
+        [6, 28, 54, 80, 106],
+        [6, 32, 58, 84, 110],
+        [6, 30, 58, 86, 114],
+        [6, 34, 62, 90, 118],
+        [6, 26, 50, 74, 98, 122],
+        [6, 30, 54, 78, 102, 126],
+        [6, 26, 52, 78, 104, 130],
+        [6, 30, 56, 82, 108, 134],
+        [6, 34, 60, 86, 112, 138],
+        [6, 30, 58, 86, 114, 142],
+        [6, 34, 62, 90, 118, 146],
+        [6, 30, 54, 78, 102, 126, 150],
+        [6, 24, 50, 76, 102, 128, 154],
+        [6, 28, 54, 80, 106, 132, 158],
+        [6, 32, 58, 84, 110, 136, 162],
+        [6, 26, 54, 82, 110, 138, 166],
+        [6, 30, 58, 86, 114, 142, 170]
+    ],
+
+    G15 : (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0),
+    G18 : (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0),
+    G15_MASK : (1 << 14) | (1 << 12) | (1 << 10)    | (1 << 4) | (1 << 1),
+
+    getBCHTypeInfo : function(data) {
+        var d = data << 10;
+        while (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G15) >= 0) {
+            d ^= (QRUtil.G15 << (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G15) ) );    
+        }
+        return ( (data << 10) | d) ^ QRUtil.G15_MASK;
+    },
+
+    getBCHTypeNumber : function(data) {
+        var d = data << 12;
+        while (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G18) >= 0) {
+            d ^= (QRUtil.G18 << (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G18) ) );    
+        }
+        return (data << 12) | d;
+    },
+
+    getBCHDigit : function(data) {
+
+        var digit = 0;
+
+        while (data !== 0) {
+            digit++;
+            data >>>= 1;
+        }
+
+        return digit;
+    },
+
+    getPatternPosition : function(typeNumber) {
+        return QRUtil.PATTERN_POSITION_TABLE[typeNumber - 1];
+    },
+
+    getMask : function(maskPattern, i, j) {
+        
+        switch (maskPattern) {
+            
+        case QRMaskPattern.PATTERN000 : return (i + j) % 2 === 0;
+        case QRMaskPattern.PATTERN001 : return i % 2 === 0;
+        case QRMaskPattern.PATTERN010 : return j % 3 === 0;
+        case QRMaskPattern.PATTERN011 : return (i + j) % 3 === 0;
+        case QRMaskPattern.PATTERN100 : return (Math.floor(i / 2) + Math.floor(j / 3) ) % 2 === 0;
+        case QRMaskPattern.PATTERN101 : return (i * j) % 2 + (i * j) % 3 === 0;
+        case QRMaskPattern.PATTERN110 : return ( (i * j) % 2 + (i * j) % 3) % 2 === 0;
+        case QRMaskPattern.PATTERN111 : return ( (i * j) % 3 + (i + j) % 2) % 2 === 0;
+
+        default :
+            throw new Error("bad maskPattern:" + maskPattern);
+        }
+    },
+
+    getErrorCorrectPolynomial : function(errorCorrectLength) {
+
+        var a = new QRPolynomial([1], 0);
+
+        for (var i = 0; i < errorCorrectLength; i++) {
+            a = a.multiply(new QRPolynomial([1, QRMath.gexp(i)], 0) );
+        }
+
+        return a;
+    },
+
+    getLengthInBits : function(mode, type) {
+
+        if (1 <= type && type < 10) {
+
+            // 1 - 9
+
+            switch(mode) {
+            case QRMode.MODE_NUMBER     : return 10;
+            case QRMode.MODE_ALPHA_NUM  : return 9;
+            case QRMode.MODE_8BIT_BYTE  : return 8;
+            case QRMode.MODE_KANJI      : return 8;
+            default :
+                throw new Error("mode:" + mode);
+            }
+
+        } else if (type < 27) {
+
+            // 10 - 26
+
+            switch(mode) {
+            case QRMode.MODE_NUMBER     : return 12;
+            case QRMode.MODE_ALPHA_NUM  : return 11;
+            case QRMode.MODE_8BIT_BYTE  : return 16;
+            case QRMode.MODE_KANJI      : return 10;
+            default :
+                throw new Error("mode:" + mode);
+            }
+
+        } else if (type < 41) {
+
+            // 27 - 40
+
+            switch(mode) {
+            case QRMode.MODE_NUMBER     : return 14;
+            case QRMode.MODE_ALPHA_NUM  : return 13;
+            case QRMode.MODE_8BIT_BYTE  : return 16;
+            case QRMode.MODE_KANJI      : return 12;
+            default :
+                throw new Error("mode:" + mode);
+            }
+
+        } else {
+            throw new Error("type:" + type);
+        }
+    },
+
+    getLostPoint : function(qrCode) {
+        
+        var moduleCount = qrCode.getModuleCount();
+        var lostPoint = 0;
+        var row = 0; 
+        var col = 0;
+
+        
+        // LEVEL1
+        
+        for (row = 0; row < moduleCount; row++) {
+
+            for (col = 0; col < moduleCount; col++) {
+
+                var sameCount = 0;
+                var dark = qrCode.isDark(row, col);
+
+                for (var r = -1; r <= 1; r++) {
+
+                    if (row + r < 0 || moduleCount <= row + r) {
+                        continue;
+                    }
+
+                    for (var c = -1; c <= 1; c++) {
+
+                        if (col + c < 0 || moduleCount <= col + c) {
+                            continue;
+                        }
+
+                        if (r === 0 && c === 0) {
+                            continue;
+                        }
+
+                        if (dark === qrCode.isDark(row + r, col + c) ) {
+                            sameCount++;
+                        }
+                    }
+                }
+
+                if (sameCount > 5) {
+                    lostPoint += (3 + sameCount - 5);
+                }
+            }
+        }
+
+        // LEVEL2
+
+        for (row = 0; row < moduleCount - 1; row++) {
+            for (col = 0; col < moduleCount - 1; col++) {
+                var count = 0;
+                if (qrCode.isDark(row,     col    ) ) count++;
+                if (qrCode.isDark(row + 1, col    ) ) count++;
+                if (qrCode.isDark(row,     col + 1) ) count++;
+                if (qrCode.isDark(row + 1, col + 1) ) count++;
+                if (count === 0 || count === 4) {
+                    lostPoint += 3;
+                }
+            }
+        }
+
+        // LEVEL3
+
+        for (row = 0; row < moduleCount; row++) {
+            for (col = 0; col < moduleCount - 6; col++) {
+                if (qrCode.isDark(row, col) && 
+                        !qrCode.isDark(row, col + 1) && 
+                         qrCode.isDark(row, col + 2) && 
+                         qrCode.isDark(row, col + 3) && 
+                         qrCode.isDark(row, col + 4) && 
+                        !qrCode.isDark(row, col + 5) && 
+                         qrCode.isDark(row, col + 6) ) {
+                    lostPoint += 40;
+                }
+            }
+        }
+
+        for (col = 0; col < moduleCount; col++) {
+            for (row = 0; row < moduleCount - 6; row++) {
+                if (qrCode.isDark(row, col) &&
+                        !qrCode.isDark(row + 1, col) &&
+                         qrCode.isDark(row + 2, col) &&
+                         qrCode.isDark(row + 3, col) &&
+                         qrCode.isDark(row + 4, col) &&
+                        !qrCode.isDark(row + 5, col) &&
+                         qrCode.isDark(row + 6, col) ) {
+                    lostPoint += 40;
+                }
+            }
+        }
+
+        // LEVEL4
+        
+        var darkCount = 0;
+
+        for (col = 0; col < moduleCount; col++) {
+            for (row = 0; row < moduleCount; row++) {
+                if (qrCode.isDark(row, col) ) {
+                    darkCount++;
+                }
+            }
+        }
+        
+        var ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+        lostPoint += ratio * 10;
+
+        return lostPoint;       
+    }
+
+};
+
+module.exports = QRUtil;
+
+return module.exports;})();
+M["index"]=(function(){var module={exports:{}};var exports=module.exports;
+//---------------------------------------------------------------------
+// QRCode for JavaScript
+//
+// Copyright (c) 2009 Kazuhiko Arase
+//
+// URL: http://www.d-project.com/
+//
+// Licensed under the MIT license:
+//   http://www.opensource.org/licenses/mit-license.php
+//
+// The word "QR Code" is registered trademark of 
+// DENSO WAVE INCORPORATED
+//   http://www.denso-wave.com/qrcode/faqpatent-e.html
+//
+//---------------------------------------------------------------------
+// Modified to work in node for this project (and some refactoring)
+//---------------------------------------------------------------------
+
+var QR8bitByte = require('./QR8bitByte');
+var QRUtil = require('./QRUtil');
+var QRPolynomial = require('./QRPolynomial');
+var QRRSBlock = require('./QRRSBlock');
+var QRBitBuffer = require('./QRBitBuffer');
+
+function QRCode(typeNumber, errorCorrectLevel) {
+	this.typeNumber = typeNumber;
+	this.errorCorrectLevel = errorCorrectLevel;
+	this.modules = null;
+	this.moduleCount = 0;
+	this.dataCache = null;
+	this.dataList = [];
+}
+
+QRCode.prototype = {
+	
+	addData : function(data) {
+		var newData = new QR8bitByte(data);
+		this.dataList.push(newData);
+		this.dataCache = null;
+	},
+	
+	isDark : function(row, col) {
+		if (row < 0 || this.moduleCount <= row || col < 0 || this.moduleCount <= col) {
+			throw new Error(row + "," + col);
+		}
+		return this.modules[row][col];
+	},
+
+	getModuleCount : function() {
+		return this.moduleCount;
+	},
+	
+	make : function() {
+		// Calculate automatically typeNumber if provided is < 1
+		if (this.typeNumber < 1 ){
+			var typeNumber = 1;
+			for (typeNumber = 1; typeNumber < 40; typeNumber++) {
+				var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, this.errorCorrectLevel);
+
+				var buffer = new QRBitBuffer();
+				var totalDataCount = 0;
+				for (var i = 0; i < rsBlocks.length; i++) {
+					totalDataCount += rsBlocks[i].dataCount;
+				}
+
+				for (var x = 0; x < this.dataList.length; x++) {
+					var data = this.dataList[x];
+					buffer.put(data.mode, 4);
+					buffer.put(data.getLength(), QRUtil.getLengthInBits(data.mode, typeNumber) );
+					data.write(buffer);
+				}
+				if (buffer.getLengthInBits() <= totalDataCount * 8)
+					break;
+			}
+			this.typeNumber = typeNumber;
+		}
+		this.makeImpl(false, this.getBestMaskPattern() );
+	},
+	
+	makeImpl : function(test, maskPattern) {
+		
+		this.moduleCount = this.typeNumber * 4 + 17;
+		this.modules = new Array(this.moduleCount);
+		
+		for (var row = 0; row < this.moduleCount; row++) {
+			
+			this.modules[row] = new Array(this.moduleCount);
+			
+			for (var col = 0; col < this.moduleCount; col++) {
+				this.modules[row][col] = null;//(col + row) % 3;
+			}
+		}
+	
+		this.setupPositionProbePattern(0, 0);
+		this.setupPositionProbePattern(this.moduleCount - 7, 0);
+		this.setupPositionProbePattern(0, this.moduleCount - 7);
+		this.setupPositionAdjustPattern();
+		this.setupTimingPattern();
+		this.setupTypeInfo(test, maskPattern);
+		
+		if (this.typeNumber >= 7) {
+			this.setupTypeNumber(test);
+		}
+	
+		if (this.dataCache === null) {
+			this.dataCache = QRCode.createData(this.typeNumber, this.errorCorrectLevel, this.dataList);
+		}
+	
+		this.mapData(this.dataCache, maskPattern);
+	},
+
+	setupPositionProbePattern : function(row, col)  {
+		
+		for (var r = -1; r <= 7; r++) {
+			
+			if (row + r <= -1 || this.moduleCount <= row + r) continue;
+			
+			for (var c = -1; c <= 7; c++) {
+				
+				if (col + c <= -1 || this.moduleCount <= col + c) continue;
+				
+				if ( (0 <= r && r <= 6 && (c === 0 || c === 6) ) || 
+                     (0 <= c && c <= 6 && (r === 0 || r === 6) ) || 
+                     (2 <= r && r <= 4 && 2 <= c && c <= 4) ) {
+					this.modules[row + r][col + c] = true;
+				} else {
+					this.modules[row + r][col + c] = false;
+				}
+			}		
+		}		
+	},
+	
+	getBestMaskPattern : function() {
+	
+		var minLostPoint = 0;
+		var pattern = 0;
+	
+		for (var i = 0; i < 8; i++) {
+			
+			this.makeImpl(true, i);
+	
+			var lostPoint = QRUtil.getLostPoint(this);
+	
+			if (i === 0 || minLostPoint >  lostPoint) {
+				minLostPoint = lostPoint;
+				pattern = i;
+			}
+		}
+	
+		return pattern;
+	},
+	
+	createMovieClip : function(target_mc, instance_name, depth) {
+	
+		var qr_mc = target_mc.createEmptyMovieClip(instance_name, depth);
+		var cs = 1;
+	
+		this.make();
+
+		for (var row = 0; row < this.modules.length; row++) {
+			
+			var y = row * cs;
+			
+			for (var col = 0; col < this.modules[row].length; col++) {
+	
+				var x = col * cs;
+				var dark = this.modules[row][col];
+			
+				if (dark) {
+					qr_mc.beginFill(0, 100);
+					qr_mc.moveTo(x, y);
+					qr_mc.lineTo(x + cs, y);
+					qr_mc.lineTo(x + cs, y + cs);
+					qr_mc.lineTo(x, y + cs);
+					qr_mc.endFill();
+				}
+			}
+		}
+		
+		return qr_mc;
+	},
+
+	setupTimingPattern : function() {
+		
+		for (var r = 8; r < this.moduleCount - 8; r++) {
+			if (this.modules[r][6] !== null) {
+				continue;
+			}
+			this.modules[r][6] = (r % 2 === 0);
+		}
+	
+		for (var c = 8; c < this.moduleCount - 8; c++) {
+			if (this.modules[6][c] !== null) {
+				continue;
+			}
+			this.modules[6][c] = (c % 2 === 0);
+		}
+	},
+	
+	setupPositionAdjustPattern : function() {
+	
+		var pos = QRUtil.getPatternPosition(this.typeNumber);
+		
+		for (var i = 0; i < pos.length; i++) {
+		
+			for (var j = 0; j < pos.length; j++) {
+			
+				var row = pos[i];
+				var col = pos[j];
+				
+				if (this.modules[row][col] !== null) {
+					continue;
+				}
+				
+				for (var r = -2; r <= 2; r++) {
+				
+					for (var c = -2; c <= 2; c++) {
+					
+						if (Math.abs(r) === 2 || 
+                            Math.abs(c) === 2 ||
+                            (r === 0 && c === 0) ) {
+							this.modules[row + r][col + c] = true;
+						} else {
+							this.modules[row + r][col + c] = false;
+						}
+					}
+				}
+			}
+		}
+	},
+	
+	setupTypeNumber : function(test) {
+	
+		var bits = QRUtil.getBCHTypeNumber(this.typeNumber);
+        var mod;
+	
+		for (var i = 0; i < 18; i++) {
+			mod = (!test && ( (bits >> i) & 1) === 1);
+			this.modules[Math.floor(i / 3)][i % 3 + this.moduleCount - 8 - 3] = mod;
+		}
+	
+		for (var x = 0; x < 18; x++) {
+			mod = (!test && ( (bits >> x) & 1) === 1);
+			this.modules[x % 3 + this.moduleCount - 8 - 3][Math.floor(x / 3)] = mod;
+		}
+	},
+	
+	setupTypeInfo : function(test, maskPattern) {
+	
+		var data = (this.errorCorrectLevel << 3) | maskPattern;
+		var bits = QRUtil.getBCHTypeInfo(data);
+        var mod;
+	
+		// vertical		
+		for (var v = 0; v < 15; v++) {
+	
+			mod = (!test && ( (bits >> v) & 1) === 1);
+	
+			if (v < 6) {
+				this.modules[v][8] = mod;
+			} else if (v < 8) {
+				this.modules[v + 1][8] = mod;
+			} else {
+				this.modules[this.moduleCount - 15 + v][8] = mod;
+			}
+		}
+	
+		// horizontal
+		for (var h = 0; h < 15; h++) {
+	
+			mod = (!test && ( (bits >> h) & 1) === 1);
+			
+			if (h < 8) {
+				this.modules[8][this.moduleCount - h - 1] = mod;
+			} else if (h < 9) {
+				this.modules[8][15 - h - 1 + 1] = mod;
+			} else {
+				this.modules[8][15 - h - 1] = mod;
+			}
+		}
+	
+		// fixed module
+		this.modules[this.moduleCount - 8][8] = (!test);
+	
+	},
+	
+	mapData : function(data, maskPattern) {
+		
+		var inc = -1;
+		var row = this.moduleCount - 1;
+		var bitIndex = 7;
+		var byteIndex = 0;
+		
+		for (var col = this.moduleCount - 1; col > 0; col -= 2) {
+	
+			if (col === 6) col--;
+	
+			while (true) {
+	
+				for (var c = 0; c < 2; c++) {
+					
+					if (this.modules[row][col - c] === null) {
+						
+						var dark = false;
+	
+						if (byteIndex < data.length) {
+							dark = ( ( (data[byteIndex] >>> bitIndex) & 1) === 1);
+						}
+	
+						var mask = QRUtil.getMask(maskPattern, row, col - c);
+	
+						if (mask) {
+							dark = !dark;
+						}
+						
+						this.modules[row][col - c] = dark;
+						bitIndex--;
+	
+						if (bitIndex === -1) {
+							byteIndex++;
+							bitIndex = 7;
+						}
+					}
+				}
+								
+				row += inc;
+	
+				if (row < 0 || this.moduleCount <= row) {
+					row -= inc;
+					inc = -inc;
+					break;
+				}
+			}
+		}
+		
+	}
+
+};
+
+QRCode.PAD0 = 0xEC;
+QRCode.PAD1 = 0x11;
+
+QRCode.createData = function(typeNumber, errorCorrectLevel, dataList) {
+	
+	var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, errorCorrectLevel);
+	
+	var buffer = new QRBitBuffer();
+	
+	for (var i = 0; i < dataList.length; i++) {
+		var data = dataList[i];
+		buffer.put(data.mode, 4);
+		buffer.put(data.getLength(), QRUtil.getLengthInBits(data.mode, typeNumber) );
+		data.write(buffer);
+	}
+
+	// calc num max data.
+	var totalDataCount = 0;
+	for (var x = 0; x < rsBlocks.length; x++) {
+		totalDataCount += rsBlocks[x].dataCount;
+	}
+
+	if (buffer.getLengthInBits() > totalDataCount * 8) {
+		throw new Error("code length overflow. (" + 
+            buffer.getLengthInBits() + 
+            ">" +  
+            totalDataCount * 8 + 
+            ")");
+	}
+
+	// end code
+	if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+		buffer.put(0, 4);
+	}
+
+	// padding
+	while (buffer.getLengthInBits() % 8 !== 0) {
+		buffer.putBit(false);
+	}
+
+	// padding
+	while (true) {
+		
+		if (buffer.getLengthInBits() >= totalDataCount * 8) {
+			break;
+		}
+		buffer.put(QRCode.PAD0, 8);
+		
+		if (buffer.getLengthInBits() >= totalDataCount * 8) {
+			break;
+		}
+		buffer.put(QRCode.PAD1, 8);
+	}
+
+	return QRCode.createBytes(buffer, rsBlocks);
+};
+
+QRCode.createBytes = function(buffer, rsBlocks) {
+
+	var offset = 0;
+	
+	var maxDcCount = 0;
+	var maxEcCount = 0;
+	
+	var dcdata = new Array(rsBlocks.length);
+	var ecdata = new Array(rsBlocks.length);
+	
+	for (var r = 0; r < rsBlocks.length; r++) {
+
+		var dcCount = rsBlocks[r].dataCount;
+		var ecCount = rsBlocks[r].totalCount - dcCount;
+
+		maxDcCount = Math.max(maxDcCount, dcCount);
+		maxEcCount = Math.max(maxEcCount, ecCount);
+		
+		dcdata[r] = new Array(dcCount);
+		
+		for (var i = 0; i < dcdata[r].length; i++) {
+			dcdata[r][i] = 0xff & buffer.buffer[i + offset];
+		}
+		offset += dcCount;
+		
+		var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+		var rawPoly = new QRPolynomial(dcdata[r], rsPoly.getLength() - 1);
+
+		var modPoly = rawPoly.mod(rsPoly);
+		ecdata[r] = new Array(rsPoly.getLength() - 1);
+		for (var x = 0; x < ecdata[r].length; x++) {
+            var modIndex = x + modPoly.getLength() - ecdata[r].length;
+			ecdata[r][x] = (modIndex >= 0)? modPoly.get(modIndex) : 0;
+		}
+
+	}
+	
+	var totalCodeCount = 0;
+	for (var y = 0; y < rsBlocks.length; y++) {
+		totalCodeCount += rsBlocks[y].totalCount;
+	}
+
+	var data = new Array(totalCodeCount);
+	var index = 0;
+
+	for (var z = 0; z < maxDcCount; z++) {
+		for (var s = 0; s < rsBlocks.length; s++) {
+			if (z < dcdata[s].length) {
+				data[index++] = dcdata[s][z];
+			}
+		}
+	}
+
+	for (var xx = 0; xx < maxEcCount; xx++) {
+		for (var t = 0; t < rsBlocks.length; t++) {
+			if (xx < ecdata[t].length) {
+				data[index++] = ecdata[t][xx];
+			}
+		}
+	}
+
+	return data;
+
+};
+
+module.exports = QRCode;
+
+return module.exports;})();
+return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
+<script>
+{
+  // ================= shared =================
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const L = i => String.fromCharCode(65 + i);
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+    del(k) { try { localStorage.removeItem(k); } catch {} },
+  };
+  const rid = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join(''); };
+  const PEER_URLS = [
+    'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js',
+    'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js',
+    'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',
+  ];
+  function loadPeer() {
+    return new Promise((resolve, reject) => {
+      const ready = () => window.Peer || (window.peerjs && window.peerjs.Peer);
+      if (ready()) return resolve(ready());
+      let i = 0;
+      const next = () => {
+        if (i >= PEER_URLS.length) return reject(new Error('Could not load the connection library. Check the internet connection.'));
+        const s = document.createElement('script');
+        s.src = PEER_URLS[i++]; s.async = true;
+        s.onload = () => ready() ? resolve(ready()) : next();
+        s.onerror = () => { s.remove(); next(); };
+        document.head.appendChild(s);
+      };
+      next();
+    });
+  }
+  function setNet(text, cls) { const n = $('net'); n.textContent = text; n.className = 'net ' + (cls || ''); }
+  let tt;
+  function toast(m) {
+    let t = document.querySelector('.toast');
+    if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+    t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 3000);
+  }
+  function qrSvg(text) {
+    const qr = new LVQR.QRCode(-1, LVQR.ECL.M);
+    qr.addData(text); qr.make();
+    const n = qr.getModuleCount(), q = 4; let d = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.modules[r][c]) d += `M${c + q} ${r + q}h1v1h-1z`;
+    const s = n + q * 2;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${s} ${s}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="${s}" height="${s}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  }
+  function tally(poll) {
+    const counts = poll.options.map(() => 0);
+    const voters = Object.values(poll.votes || {});
+    for (const choice of voters) for (const oid of choice) { const i = poll.options.findIndex(o => o.id === oid); if (i >= 0) counts[i]++; }
+    return { voters: voters.length, counts };
+  }
+  const fmtDur = ms => { if (!ms || ms < 0) return '–'; const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`; };
+
+  const params = new URLSearchParams(location.search);
+  const joinId = (params.get('join') || '').trim();
+  if (joinId) phoneMode(joinId); else hostMode();
+
+  // =====================================================================
+  // HOST: this tab keeps the votes and answers the phones
+  // =====================================================================
+  function hostMode() {
+    $('hostApp').hidden = false; $('hostActions').hidden = false; $('joinBox').hidden = false;
+    document.title = 'Host · Live Vote';
+    const LIMITS = { question: 200, option: 80, maxOptions: 10, maxPolls: 200 };
+
+    let roomId = store.get('lv-room');
+    if (!roomId || !/^lv-[a-z0-9]{6,20}$/.test(roomId)) { roomId = 'lv-' + rid(10); store.set('lv-room', roomId); }
+    let state = { polls: [], activeId: null };
+    try { const s = JSON.parse(store.get('lv-state') || 'null'); if (s && Array.isArray(s.polls)) state = s; } catch {}
+    const save = () => store.set('lv-state', JSON.stringify(state));
+    const findPoll = id => state.polls.find(p => p.id === id);
+    const activePoll = () => (state.activeId ? findPoll(state.activeId) : null);
+
+    // ---- page address used in the QR code ----
+    const here = location.href.split(/[?#]/)[0];
+    const isPublic = u => /^https?:\/\//.test(u) && !/^https?:\/\/(localhost|127\.|\[::1\])/i.test(u);
+    let base = store.get('lv-base') || (isPublic(here) ? here : '');
+    const joinUrl = () => base ? base + '?join=' + roomId : '';
+    function refreshAddr() {
+      $('roomCode').textContent = roomId.slice(3);
+      $('baseInput').value = base;
+      $('addrBox').open = !base;
+      const u = joinUrl();
+      $('joinBox').innerHTML = u ? `<span>Join at</span><b>${esc(u.replace(/^https?:\/\//, ''))}</b>` : '<span>Add the page address to show a QR code</span>';
+      stageSig = ''; render();
+    }
+    $('baseSave').onclick = () => {
+      const v = $('baseInput').value.trim().split(/[?#]/)[0];
+      if (!isPublic(v)) return toast('Paste the full online address, starting with https://');
+      base = v; store.set('lv-base', base); refreshAddr(); toast('QR code updated');
+    };
+
+    // ---- vote actions (what the server did in the Node version) ----
+    const clean = (s, max) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, max);
+    function validate(body, existing) {
+      const question = clean(body.question, LIMITS.question);
+      if (!question) throw new Error('Write a question.');
+      const texts = body.options.map(t => clean(t, LIMITS.option)).filter(Boolean);
+      if (texts.length < 2) throw new Error('Add at least two answers.');
+      if (texts.length > LIMITS.maxOptions) throw new Error('Up to ten answers per vote.');
+      const lower = texts.map(t => t.toLowerCase());
+      if (new Set(lower).size !== lower.length) throw new Error('Two answers are the same.');
+      const prev = existing ? existing.options : [];
+      return {
+        question, multi: !!body.multi, duration: Math.max(0, Math.min(3600, Math.round(+body.duration || 0))),
+        options: texts.map(text => { const m = prev.find(o => o.text === text); return { id: m ? m.id : rid(5), text }; }),
+      };
+    }
+    function closeOthers(poll) { for (const o of state.polls) if (o !== poll && o.status === 'open') doClose(o); }
+    function doClose(poll) { if (poll.status !== 'open') return; poll.status = 'closed'; poll.closedAt = Date.now(); poll.closesAt = null; }
+    const A = {
+      create(body) {
+        if (state.polls.length >= LIMITS.maxPolls) throw new Error('Too many votes saved. Delete some first.');
+        const p = { id: rid(8), ...validate(body), status: 'draft', votes: {}, createdAt: Date.now() };
+        state.polls.push(p); return p;
+      },
+      edit(p, body) { if (p.status !== 'draft') throw new Error('Only votes that have not started can be edited.'); Object.assign(p, validate(body, p)); },
+      delete(p) { state.polls = state.polls.filter(x => x !== p); if (state.activeId === p.id) state.activeId = null; },
+      open(p) {
+        if (p.status === 'closed') return A.reopen(p);
+        closeOthers(p);
+        Object.assign(p, { status: 'open', openedAt: Date.now(), closedAt: null, closesAt: p.duration ? Date.now() + p.duration * 1000 : null });
+        state.activeId = p.id;
+      },
+      close(p) { doClose(p); },
+      reopen(p) {
+        closeOthers(p);
+        Object.assign(p, { status: 'open', closedAt: null, closesAt: p.duration ? Date.now() + p.duration * 1000 : null });
+        if (!p.openedAt) p.openedAt = Date.now();
+        state.activeId = p.id;
+      },
+      reset(p) { Object.assign(p, { status: 'draft', votes: {}, openedAt: null, closedAt: null, closesAt: null }); if (state.activeId === p.id) state.activeId = null; },
+      show(p) { state.activeId = p.id; },
+      duplicate(p) {
+        const c = { id: rid(8), question: p.question, options: p.options.map(o => ({ id: rid(5), text: o.text })), multi: p.multi, duration: p.duration, status: 'draft', votes: {}, createdAt: Date.now() };
+        state.polls.splice(state.polls.indexOf(p) + 1, 0, c);
+      },
+      clearScreen() { state.activeId = null; },
+    };
+    function run(name, id, body) {
+      try {
+        const p = id ? findPoll(id) : null;
+        if (id && !p) throw new Error('Vote not found.');
+        const r = id ? A[name](p, body) : A[name](body);
+        save(); changed(); return r;
+      } catch (e) { toast(e.message); }
+    }
+    // timers run in this tab
+    setInterval(() => {
+      let hit = false;
+      for (const p of state.polls) if (p.status === 'open' && p.closesAt && Date.now() >= p.closesAt) { doClose(p); hit = true; }
+      if (hit) { save(); changed(); }
+    }, 250);
+
+    // ---- connections from phones ----
+    const clients = new Set();
+    function publicView(vid) {
+      const p = activePoll();
+      if (!p) return { t: 'state', poll: null, now: Date.now() };
+      const v = { id: p.id, number: state.polls.indexOf(p) + 1, question: p.question, options: p.options, multi: p.multi, status: p.status, closesAt: p.closesAt || null };
+      if (p.status === 'closed') v.results = tally(p);
+      return { t: 'state', poll: v, myVote: (vid && p.votes[vid]) || [], now: Date.now() };
+    }
+    function sendTo(c, force) {
+      const view = publicView(c.vid);
+      const key = JSON.stringify({ ...view, now: 0 });
+      if (!force && key === c.last) return;
+      c.last = key;
+      try { c.conn.send(view); } catch {}
+    }
+    let bTimer = null;
+    function broadcast() {
+      if (bTimer) return;
+      bTimer = setTimeout(() => { bTimer = null; for (const c of clients) sendTo(c); }, 120);
+    }
+    function onConnection(conn) {
+      const vid = conn.metadata && typeof conn.metadata.voter === 'string' && /^[\w-]{6,40}$/.test(conn.metadata.voter) ? conn.metadata.voter : null;
+      if (!vid) { try { conn.close(); } catch {} return; }
+      const c = { conn, vid, last: '', hits: [] };
+      const ready = () => { clients.add(c); sendTo(c, true); render(); };
+      if (conn.open) ready(); else conn.on('open', ready);
+      conn.on('data', d => onMessage(c, d));
+      const gone = () => { if (clients.delete(c)) render(); };
+      conn.on('close', gone); conn.on('error', gone);
+    }
+    function onMessage(c, d) {
+      const now = Date.now();
+      c.hits = c.hits.filter(t => now - t < 5000); c.hits.push(now);
+      if (c.hits.length > 20) return; // ignore floods
+      if (!d || typeof d !== 'object') return;
+      if (d.t === 'hello') return sendTo(c, true);
+      if (d.t !== 'vote') return;
+      const reply = m => { try { c.conn.send(m); } catch {} };
+      const p = activePoll();
+      if (!p || p.id !== d.pollId) return reply({ t: 'nack', req: d.req, error: 'This vote is no longer active.' });
+      if (p.status !== 'open') return reply({ t: 'nack', req: d.req, error: 'Voting has closed.' });
+      const ids = [...new Set(Array.isArray(d.optionIds) ? d.optionIds : [])].filter(id => typeof id === 'string' && p.options.some(o => o.id === id));
+      if (!ids.length) return reply({ t: 'nack', req: d.req, error: 'Pick an answer.' });
+      if (!p.multi && ids.length > 1) return reply({ t: 'nack', req: d.req, error: 'Pick just one answer.' });
+      p.votes[c.vid] = ids;
+      save();
+      reply({ t: 'ack', req: d.req, pollId: p.id, myVote: ids });
+      // other tabs of the same phone should see the vote too
+      for (const o of clients) if (o !== c && o.vid === c.vid) sendTo(o);
+      renderSoon();
+    }
+
+    let peer = null, PeerCtor = null, retry = null;
+    async function startPeer() {
+      clearTimeout(retry);
+      try { PeerCtor = PeerCtor || await loadPeer(); }
+      catch (e) { setNet('Offline', ''); banner(e.message); retry = setTimeout(startPeer, 5000); return; }
+      if (peer && !peer.destroyed) peer.destroy();
+      setNet('Connecting…', 'warn');
+      const me = peer = new PeerCtor(roomId, { debug: 0 });
+      me.on('open', () => { if (me !== peer) return; setNet('Online', 'on'); banner(''); });
+      me.on('connection', onConnection);
+      me.on('disconnected', () => {
+        if (me !== peer || me.destroyed) return;
+        setNet('Reconnecting…', 'warn');
+        retry = setTimeout(() => { try { me.reconnect(); } catch { startPeer(); } }, 2000);
+      });
+      me.on('error', err => {
+        if (me !== peer) return;
+        const type = err && err.type;
+        if (type === 'unavailable-id') {
+          setNet('Waiting…', 'warn');
+          banner('This room is still open somewhere else (another tab, or the page was just reloaded). Retrying in a few seconds…');
+          retry = setTimeout(startPeer, 4000);
+        } else if (['network', 'server-error', 'socket-error', 'socket-closed', 'browser-incompatible'].includes(type)) {
+          setNet('Offline', '');
+          banner(type === 'browser-incompatible' ? 'This browser cannot run Live Vote. Use a recent Chrome, Edge, Firefox or Safari.' : 'No connection to the internet. Phones cannot reach this screen until it comes back. Retrying…');
+          retry = setTimeout(startPeer, 4000);
+        }
+      });
+    }
+    window.addEventListener('pagehide', () => { try { peer && peer.destroy(); } catch {} });
+    function banner(msg) { $('banner').textContent = msg; $('banner').hidden = !msg; }
+
+    // ---- view model ----
+    let S = null;
+    function view() {
+      const connected = new Set([...clients].map(c => c.vid)).size;
+      return {
+        now: Date.now(), activeId: state.activeId, connected,
+        polls: state.polls.map((p, i) => ({ ...p, number: i + 1, results: tally(p) })),
+      };
+    }
+    let rTimer = null;
+    function renderSoon() { if (!rTimer) rTimer = setTimeout(() => { rTimer = null; render(); }, 100); }
+    function changed() { broadcast(); render(); }
+    function render() { S = view(); renderStage(); renderList(); }
+
+    // ---- stage ----
+    let stageSig = '', showLive = store.get('lv-showlive') === '1', editingId = null, tick = null;
+    const active = () => S && S.polls.find(p => p.id === S.activeId);
+    const nextDraft = () => S && S.polls.find(p => p.status === 'draft');
+    const openPoll = () => S && S.polls.find(p => p.status === 'open');
+
+    function renderStage() {
+      const p = active();
+      const nd = nextDraft(), lv = openPoll();
+      const sig = [p ? p.id : '-', p ? p.status : '-', showLive, joinUrl(), p ? p.question + p.options.map(o => o.text).join('|') : '', nd ? nd.id + nd.question : '', lv ? lv.id : ''].join('§');
+      if (sig !== stageSig) {
+        stageSig = sig; clearInterval(tick);
+        if (p && p.status === 'open') drawOpen(p);
+        else if (p && p.status === 'closed') drawResults(p);
+        else drawIdle();
+      }
+      updateStage();
+    }
+    function qrCard(big) {
+      const u = joinUrl();
+      if (!u) return `<div class="qr"><span class="scan">Almost ready</span><p class="warn">This page is open as a file on this computer, which phones can't reach.</p></div>`;
+      return `<div class="qr"><span class="scan">Scan to vote</span><div class="code">${qrSvg(u)}</div><span class="url">${esc(u.replace(/^https?:\/\//, ''))}</span>${big ? '<span class="count" data-connected></span>' : ''}</div>`;
+    }
+    const short = (s, n) => s.length > n ? s.slice(0, n - 2) + '…' : s;
+    function drawIdle() {
+      const nd = nextDraft();
+      if (!joinUrl()) {
+        $('stage').innerHTML = `
+          <div class="field idle">
+            ${qrCard(true)}
+            <div>
+              <h1>One step before people can join</h1>
+              <p>Phones need a web address to open. Upload <b>live-vote.html</b> to a free host such as GitHub Pages or Netlify, then open it from that address on this computer. The QR code appears here.</p>
+              <div class="controls"><button class="btn light" id="addrBtn">I already uploaded it</button></div>
+            </div>
+          </div>`;
+        $('addrBtn').onclick = () => { $('addrBox').open = true; $('baseInput').focus(); $('addrBox').scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+        return;
+      }
+      $('stage').innerHTML = `
+        <div class="field idle">
+          ${qrCard(true)}
+          <div>
+            <h1>Scan the code to join</h1>
+            <p>Phones that join now see each question the moment you start it. Results appear on every screen when voting closes.</p>
+            <div class="controls">${nd ? `<button class="btn light" id="startNext">Start: ${esc(short(nd.question, 48))}</button>` : `<button class="btn light" id="focusForm">Create a vote</button>`}</div>
+          </div>
+        </div>`;
+      if (nd) $('startNext').onclick = () => run('open', nd.id);
+      else $('focusForm').onclick = () => $('question').focus();
+    }
+    function barsHtml(p) {
+      const r = p.results; const max = Math.max(0, ...r.counts);
+      return p.options.map((o, i) => {
+        const pct = r.voters ? Math.round(r.counts[i] / r.voters * 100) : 0;
+        return `<div class="bar${r.counts[i] === max && max > 0 ? ' win' : ''}" data-i="${i}"><div class="top"><span class="label">${esc(o.text)}</span><span class="num"><span data-pct>${pct}%</span><small data-cnt>${r.counts[i]} ${r.counts[i] === 1 ? 'vote' : 'votes'}</small></span></div><div class="track"><div class="fill" data-w="${pct}"></div></div></div>`;
+      }).join('');
+    }
+    const animateBars = () => requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll('.stage .fill').forEach(f => f.style.width = f.dataset.w + '%')));
+    function drawOpen(p) {
+      $('stage').innerHTML = `
+        <div class="field">
+          ${qrCard(false)}
+          <div>
+            <div class="kick"><span class="chip live">Voting open</span><span>Vote ${p.number} of ${S.polls.length}</span>${p.multi ? '<span>· several answers allowed</span>' : ''}</div>
+            <h1 class="big-q" id="bigQ"></h1>
+            ${showLive ? `<div class="bars" id="liveBars">${barsHtml(p)}</div><div style="height:24px"></div>`
+                       : `<ol class="choices">${p.options.map((o, i) => `<li><b>${L(i)}</b><span>${esc(o.text)}</span></li>`).join('')}</ol>`}
+            <div class="live-row">
+              <div class="ticket"><b data-votes>0</b><span>votes in</span></div>
+              <div class="ticket pink"><b data-connected-n>0</b><span>phones connected</span></div>
+              ${p.closesAt ? `<div class="ticket"><b data-timer>–</b><span>left</span></div>` : ''}
+            </div>
+            <div class="controls">
+              <button class="btn" id="closeBtn">Close voting &amp; show results</button>
+              <label class="toggle"><input type="checkbox" id="liveT" ${showLive ? 'checked' : ''}> Show live results here</label>
+            </div>
+          </div>
+        </div>`;
+      $('bigQ').textContent = p.question;
+      $('closeBtn').onclick = () => run('close', p.id);
+      $('liveT').onchange = e => { showLive = e.target.checked; store.set('lv-showlive', showLive ? '1' : '0'); render(); };
+      if (p.closesAt) { tick = setInterval(drawTimer, 250); drawTimer(); }
+      animateBars();
+    }
+    function drawTimer() {
+      const p = activePoll(); const el = document.querySelector('[data-timer]');
+      if (!p || !el || !p.closesAt) return;
+      const left = Math.max(0, Math.ceil((p.closesAt - Date.now()) / 1000));
+      el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    }
+    function drawResults(p) {
+      const r = p.results; const max = Math.max(0, ...r.counts);
+      const tops = max ? p.options.filter((o, i) => r.counts[i] === max) : [];
+      const share = r.voters ? Math.round(max / r.voters * 100) : 0;
+      const nd = nextDraft(), lv = openPoll();
+      $('stage').innerHTML = `
+        <div class="results">
+          <div>
+            <div class="kick"><span class="chip closed">Results</span><span>Vote ${p.number} of ${S.polls.length}</span></div>
+            <h1 class="big-q" id="bigQ"></h1>
+            <div class="stats">
+              <div class="stat"><b>${r.voters}</b><span>${r.voters === 1 ? 'person voted' : 'people voted'}</span></div>
+              <div class="stat"><b id="topAns" class="word"></b><span>${tops.length > 1 ? 'tied for the top spot' : 'top answer'}</span></div>
+              <div class="stat"><b>${share}%</b><span>${p.multi ? 'of voters picked it' : 'share of votes'}</span></div>
+              <div class="stat"><b>${fmtDur(p.closedAt - p.openedAt)}</b><span>voting was open</span></div>
+            </div>
+            <div class="bars">${barsHtml(p)}</div>
+            ${p.multi ? '<p class="fine">People could pick several answers, so percentages are out of all voters and can add up to more than 100.</p>' : ''}
+            <div class="controls">
+              ${lv ? `<button class="btn green" id="liveBtn">Back to the live vote</button>` : nd ? `<button class="btn green" id="nextBtn">Next vote: ${esc(short(nd.question, 40))}</button>` : `<button class="btn green" id="newBtn">Create the next vote</button>`}
+              ${lv ? '' : '<button class="btn ghost" id="reopenBtn">Reopen voting</button>'}
+              <button class="btn ghost" id="clearBtn">Clear phone screens</button>
+            </div>
+          </div>
+          ${joinUrl() ? `<div class="mini-qr"><div class="code">${qrSvg(joinUrl())}</div><span>Scan to join</span></div>` : ''}
+        </div>`;
+      $('bigQ').textContent = p.question;
+      $('topAns').textContent = !r.voters ? 'No votes' : tops.length > 1 ? `${tops.length}-way tie` : tops[0].text;
+      if (lv) $('liveBtn').onclick = () => run('show', lv.id);
+      else if (nd) $('nextBtn').onclick = () => run('open', nd.id);
+      else $('newBtn').onclick = () => $('question').focus();
+      if (!lv) $('reopenBtn').onclick = () => run('reopen', p.id);
+      $('clearBtn').onclick = () => run('clearScreen');
+      animateBars();
+    }
+    function updateStage() {
+      const p = active();
+      document.querySelectorAll('[data-connected]').forEach(el => el.textContent = `${S.connected} ${S.connected === 1 ? 'phone' : 'phones'} connected`);
+      document.querySelectorAll('[data-connected-n]').forEach(el => el.textContent = S.connected);
+      if (!p) return;
+      document.querySelectorAll('[data-votes]').forEach(el => el.textContent = p.results.voters);
+      const bars = $('liveBars');
+      if (bars && p.status === 'open') {
+        const r = p.results; const max = Math.max(0, ...r.counts);
+        bars.querySelectorAll('.bar').forEach(b => {
+          const i = +b.dataset.i; const pct = r.voters ? Math.round(r.counts[i] / r.voters * 100) : 0;
+          b.classList.toggle('win', r.counts[i] === max && max > 0);
+          b.querySelector('[data-pct]').textContent = pct + '%';
+          b.querySelector('[data-cnt]').textContent = `${r.counts[i]} ${r.counts[i] === 1 ? 'vote' : 'votes'}`;
+          b.querySelector('.fill').style.width = pct + '%';
+        });
+      }
+    }
+
+    // ---- list ----
+    const topText = p => { const max = Math.max(...p.results.counts); const t = p.options.filter((o, i) => p.results.counts[i] === max); return t.length > 1 ? 'tie' : t[0].text; };
+    function renderList() {
+      $('countChip').textContent = S.polls.length;
+      if (!S.polls.length) { $('items').innerHTML = '<p class="empty">No votes yet. Write a question above, then press “Save &amp; start” to go live, or “Save for later” to line up several.</p>'; return; }
+      const lv = openPoll();
+      $('items').innerHTML = S.polls.map(p => {
+        const st = p.status === 'open' ? '<span class="chip live">Live</span>' : p.status === 'closed' ? '<span class="chip closed">Closed</span>' : '<span class="chip">Draft</span>';
+        const meta = p.status === 'draft'
+          ? `${p.options.length} answers${p.multi ? ' · several allowed' : ''}${p.duration ? ' · ' + fmtDur(p.duration * 1000) + ' timer' : ''}`
+          : `${p.results.voters} ${p.results.voters === 1 ? 'voter' : 'voters'}${p.status === 'closed' && p.results.voters ? ' · top: ' + esc(topText(p)) : ''}`;
+        const a = [];
+        if (p.status === 'draft') a.push(['open', 'Start', 'green'], ['edit', 'Edit'], ['duplicate', 'Duplicate'], ['delete', 'Delete', 'danger']);
+        if (p.status === 'open') { if (S.activeId !== p.id) a.push(['show', 'Show on screens', 'green']); a.push(['close', 'Close voting', '']); }
+        if (p.status === 'closed') {
+          if (S.activeId !== p.id && !lv) a.push(['show', 'Show results', 'green']);
+          a.push(['reopen', 'Reopen'], ['duplicate', 'Run again'], ['reset', 'Clear votes'], ['delete', 'Delete', 'danger']);
+        }
+        return `<div class="item${S.activeId === p.id ? ' active' : ''}">
+          <div class="head"><span class="n">Vote ${p.number}</span>${st}</div>
+          <div class="q">${esc(p.question)}</div>
+          <div class="meta">${meta}</div>
+          <div class="acts">${a.map(([k, t, c]) => `<button class="btn small ${c === undefined ? 'ghost' : c}" data-a="${k}" data-id="${esc(p.id)}">${t}</button>`).join('')}</div>
+        </div>`;
+      }).join('');
+    }
+    $('items').addEventListener('click', e => {
+      const b = e.target.closest('button[data-a]'); if (!b) return;
+      const p = findPoll(b.dataset.id); if (!p) return;
+      const a = b.dataset.a, n = tally(p).voters;
+      if (a === 'edit') return startEdit(p);
+      if (a === 'delete' && !confirm(`Delete “${p.question}”${n ? ' and its ' + n + ' votes' : ''}? This cannot be undone.`)) return;
+      if (a === 'reset' && !confirm(`Clear all ${n} votes on “${p.question}”? It goes back to a draft.`)) return;
+      try { run(a, p.id); } catch {}
+    });
+
+    // ---- form ----
+    function optRow(val = '') {
+      const row = document.createElement('div'); row.className = 'optrow';
+      row.innerHTML = `<span class="letter"></span><input type="text" maxlength="80" placeholder="Answer"><button type="button" class="icon" title="Remove answer" aria-label="Remove answer">×</button>`;
+      row.querySelector('input').value = val;
+      row.querySelector('button').onclick = () => { if ($('optList').children.length > 2) { row.remove(); relabel(); } else row.querySelector('input').value = ''; };
+      row.querySelector('input').addEventListener('keydown', e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const next = row.nextElementSibling;
+        if (next) next.querySelector('input').focus(); else addOpt('');
+      });
+      return row;
+    }
+    function addOpt(v) { if ($('optList').children.length >= 10) return toast('Up to ten answers per vote.'); const r = optRow(v); $('optList').appendChild(r); relabel(); r.querySelector('input').focus(); }
+    function relabel() { [...$('optList').children].forEach((r, i) => { r.querySelector('.letter').textContent = L(i); r.querySelector('input').setAttribute('aria-label', 'Answer ' + L(i)); }); }
+    function setOpts(list) { $('optList').innerHTML = ''; list.forEach(v => $('optList').appendChild(optRow(v))); relabel(); }
+    function resetForm() {
+      editingId = null; $('form').reset(); setOpts(['', '']);
+      $('formTitle').textContent = 'New vote'; $('saveStart').hidden = false; $('saveDraft').textContent = 'Save for later'; $('cancelEdit').hidden = true; $('formErr').textContent = '';
+    }
+    function startEdit(p) {
+      editingId = p.id; $('question').value = p.question; setOpts(p.options.map(o => o.text));
+      $('multi').checked = p.multi; $('duration').value = String(p.duration || 0); if (!$('duration').value) $('duration').value = '0';
+      $('formTitle').textContent = `Edit vote ${state.polls.indexOf(p) + 1}`; $('saveDraft').textContent = 'Save changes'; $('cancelEdit').hidden = false; $('saveStart').hidden = true;
+      $('question').focus(); $('question').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    $('addOpt').onclick = () => addOpt('');
+    $('cancelEdit').onclick = resetForm;
+    document.querySelector('.presets').addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if (b) setOpts(b.dataset.p.split('|')); });
+    $('form').addEventListener('submit', e => {
+      e.preventDefault();
+      const start = e.submitter && e.submitter.dataset.start === '1';
+      const body = { question: $('question').value, options: [...$('optList').querySelectorAll('input')].map(i => i.value), multi: $('multi').checked, duration: +$('duration').value };
+      $('formErr').textContent = '';
+      try {
+        if (editingId) { const p = findPoll(editingId); if (!p) throw new Error('Vote not found.'); A.edit(p, body); }
+        else { const p = A.create(body); if (start) A.open(p); }
+        save(); changed(); resetForm(); toast(start ? 'Voting is open' : 'Saved');
+      } catch (x) { $('formErr').textContent = x.message; }
+    });
+
+    // ---- header + footer buttons ----
+    $('exportBtn').onclick = () => {
+      const cell = v => { const s = String(v == null ? '' : v); const safe = /^[=+\-@]/.test(s) ? "'" + s : s; return /[",\n]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe; };
+      const rows = [['Vote #', 'Question', 'Answer', 'Votes', 'Percent of voters', 'Total voters', 'Multiple choice', 'Status', 'Opened', 'Closed']];
+      state.polls.forEach((p, i) => { const t = tally(p); p.options.forEach((o, j) => rows.push([i + 1, p.question, o.text, t.counts[j], t.voters ? (t.counts[j] / t.voters * 100).toFixed(1) + '%' : '0%', t.voters, p.multi ? 'yes' : 'no', p.status, p.openedAt ? new Date(p.openedAt).toLocaleString() : '', p.closedAt ? new Date(p.closedAt).toLocaleString() : ''])); });
+      const blob = new Blob(['﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `live-vote-results-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
+    $('presentBtn').onclick = async () => { document.body.classList.add('present'); try { await document.documentElement.requestFullscreen(); } catch {} };
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('present'); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') document.body.classList.remove('present');
+      if (!document.body.classList.contains('present') || e.key !== ' ') return;
+      e.preventDefault();
+      const p = activePoll(), nd = state.polls.find(x => x.status === 'draft'), lv = state.polls.find(x => x.status === 'open');
+      try {
+        if (p && p.status === 'open') run('close', p.id);
+        else if (lv) run('show', lv.id);
+        else if (nd) run('open', nd.id);
+      } catch {}
+    });
+    $('newRoomBtn').onclick = () => {
+      if (!confirm('Make a new room code? The current QR code stops working and phones need to scan the new one. Your votes are kept.')) return;
+      roomId = 'lv-' + rid(10); store.set('lv-room', roomId);
+      for (const c of clients) try { c.conn.close(); } catch {}
+      clients.clear(); refreshAddr(); startPeer();
+    };
+    $('wipeBtn').onclick = () => {
+      if (!confirm('Delete every vote and all results from this browser? This cannot be undone. Export a CSV first if you want to keep them.')) return;
+      state = { polls: [], activeId: null }; save(); resetForm(); changed();
+    };
+
+    resetForm();
+    refreshAddr();
+    startPeer();
+  }
+
+  // =====================================================================
+  // PHONE: connect to the host's tab and vote
+  // =====================================================================
+  function phoneMode(hostId) {
+    $('voteApp').hidden = false;
+    const app = $('voteApp'), dock = $('dock'), dockInner = $('dockInner');
+    if (!/^lv-[a-z0-9]{6,20}$/.test(hostId)) { app.innerHTML = '<div class="wrap"><h1 class="question">This link is not complete.</h1><p class="note">Scan the QR code on the host screen again.</p></div>'; setNet('', ''); return; }
+
+    let voter = store.get('lv-voter');
+    if (!voter || !/^[\w-]{6,40}$/.test(voter)) { voter = 'v-' + rid(16); store.set('lv-voter', voter); }
+
+    let data = null, clockOffset = 0, currentId = null, currentStatus = null;
+    let selection = new Set(), submitted = [], sending = false, tick = null;
+    let conn = null, peer = null, PeerCtor = null, retryTimer = null, openTimer = null, attempts = 0, phase = 'connecting';
+
+    function screen(kind) {
+      // connection screens, shown when there is no question to show
+      clearInterval(tick); dock.hidden = true;
+      const text = {
+        connecting: ['Joining the vote…', 'Connecting to the host’s screen. This takes a few seconds.'],
+        hostAway: ['The host’s screen isn’t online right now.', 'Keep this page open. It joins by itself as soon as the host is back.'],
+        offline: ['You’re offline.', 'Check your Wi-Fi or mobile data. This page reconnects by itself.'],
+        failed: ['Couldn’t load Live Vote.', 'Check your internet connection, then reload this page.'],
+      }[kind];
+      app.innerHTML = `<section class="wait dim"><div class="block-a"><h1></h1></div><div class="block-b"><div class="inner"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><p></p></div></div></section>`;
+      app.querySelector('h1').textContent = text[0]; app.querySelector('p').textContent = text[1];
+    }
+
+    function apply(next) {
+      clockOffset = next.now - Date.now();
+      data = next;
+      const p = next.poll;
+      const pollChanged = !p || p.id !== currentId;
+      const statusChanged = p && p.status !== currentStatus;
+      submitted = next.myVote || [];
+      if (pollChanged) selection = new Set(submitted);
+      const first = phase !== 'live';
+      phase = 'live';
+      currentId = p ? p.id : null;
+      if (first || pollChanged || statusChanged) { currentStatus = p ? p.status : null; render(); }
+      else updateOpen();
+    }
+    function render() {
+      clearInterval(tick);
+      const p = data.poll;
+      if (!p) return renderWaiting();
+      if (p.status === 'open') return renderOpen(p);
+      if (p.status === 'closed') return renderResults(p);
+      renderWaiting();
+    }
+    function renderWaiting() {
+      dock.hidden = true;
+      app.innerHTML = `
+        <section class="wait">
+          <div class="block-a"><h1>You're in. The next question will appear here.</h1></div>
+          <div class="block-b"><div class="inner">
+            <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+            <p>Keep this page open. When the host starts a vote it shows up on your screen automatically.</p>
+          </div></div>
+        </section>`;
+    }
+    function renderOpen(p) {
+      app.innerHTML = `
+        <div class="wrap">
+          <div class="kicker"><span>Question ${p.number}</span><span id="timer"></span></div>
+          <h1 class="question" id="q"></h1>
+          <p class="hint">${p.multi ? 'Pick all that apply.' : 'Pick one answer.'}</p>
+          <div class="opts" role="${p.multi ? 'group' : 'radiogroup'}" aria-labelledby="q">
+            ${p.options.map(o => `<button class="opt${p.multi ? ' multi' : ''}" role="${p.multi ? 'checkbox' : 'radio'}" data-id="${esc(o.id)}" aria-checked="false"><span class="mark"></span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+        </div>`;
+      $('q').textContent = p.question;
+      app.querySelectorAll('.opt').forEach(b => b.addEventListener('click', () => toggle(b.dataset.id)));
+      dock.hidden = false; dockInner.dataset.html = '';
+      updateOpen();
+      if (p.closesAt) { tick = setInterval(drawTimer, 250); drawTimer(); }
+    }
+    function toggle(id) {
+      const p = data.poll; if (!p || p.status !== 'open') return;
+      if (p.multi) { selection.has(id) ? selection.delete(id) : selection.add(id); } else selection = new Set([id]);
+      updateOpen();
+    }
+    const same = (a, b) => a.length === b.size && a.every(x => b.has(x));
+    function updateOpen() {
+      const p = data && data.poll; if (!p || p.status !== 'open') return;
+      app.querySelectorAll('.opt').forEach(b => b.setAttribute('aria-checked', selection.has(b.dataset.id)));
+      const hasVote = submitted.length > 0;
+      let html;
+      if (hasVote && same(submitted, selection)) html = `<p class="sent">✓ Vote sent. You can change it until voting closes.</p>`;
+      else html = `<button class="btn green" id="send" ${!selection.size || sending ? 'disabled' : ''}>${sending ? 'Sending…' : hasVote ? 'Change my vote' : 'Send vote'}</button>`;
+      if (dockInner.dataset.html === html) return;
+      dockInner.dataset.html = html; dockInner.innerHTML = html;
+      const btn = $('send'); if (btn) btn.addEventListener('click', sendVote);
+    }
+    function drawTimer() {
+      const el = $('timer'), p = data.poll; if (!el || !p || !p.closesAt) return;
+      const left = Math.max(0, Math.ceil((p.closesAt - (Date.now() + clockOffset)) / 1000));
+      el.className = 'timer' + (left <= 10 ? ' low' : '');
+      el.textContent = left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left` : 'Closing…';
+    }
+    const pendingDone = new Map();
+    function sendVote() {
+      const p = data.poll; if (!p || !selection.size || sending) return;
+      if (!conn || !conn.open) return toast('Not connected to the host yet. Trying again…');
+      sending = true; updateOpen();
+      const req = rid(8);
+      const fail = 'Your vote didn’t go through. Please try again.';
+      let timer = null;
+      const done = (err, myVote) => {
+        if (!pendingDone.has(req)) return;
+        pendingDone.delete(req); clearTimeout(timer);
+        sending = false;
+        if (err) toast(err); else { submitted = myVote; try { navigator.vibrate && navigator.vibrate(30); } catch {} }
+        updateOpen();
+      };
+      pendingDone.set(req, done);
+      timer = setTimeout(() => done(fail), 8000);
+      try { conn.send({ t: 'vote', req, pollId: p.id, optionIds: [...selection] }); } catch { done(fail); }
+    }
+    function onData(d) {
+      if (!d || typeof d !== 'object') return;
+      if (d.t === 'state') return apply(d);
+      if (d.t === 'ack' || d.t === 'nack') {
+        const f = pendingDone.get(d.req);
+        if (f) f(d.t === 'nack' ? (d.error || 'Your vote didn’t go through.') : null, Array.isArray(d.myVote) ? d.myVote : [...selection]);
+      }
+    }
+    function renderResults(p) {
+      dock.hidden = true;
+      const r = p.results, max = Math.max(0, ...r.counts), mine = new Set(data.myVote || []);
+      const top = r.voters && max ? p.options.filter((o, i) => r.counts[i] === max) : [];
+      const topPct = r.voters ? Math.round(max / r.voters * 100) : 0;
+      app.innerHTML = `
+        <div class="wrap">
+          <div class="kicker"><span>Question ${p.number} · Results</span><span class="chip closed">Voting closed</span></div>
+          <h1 class="question" id="q"></h1>
+          <div class="summary">
+            <div class="stat"><b>${r.voters}</b><span>${r.voters === 1 ? 'person voted' : 'people voted'}</span></div>
+            <div class="stat"><b>${top.length > 1 ? 'Tie' : topPct + '%'}</b><span>${top.length > 1 ? top.length + ' answers share the top spot' : top.length ? 'chose the top answer' : 'no votes'}</span></div>
+          </div>
+          <div class="bars">
+            ${p.options.map((o, i) => {
+              const pct = r.voters ? Math.round(r.counts[i] / r.voters * 100) : 0;
+              const cls = ['bar', r.counts[i] === max && max > 0 ? 'win' : '', mine.has(o.id) ? 'mine' : ''].join(' ');
+              return `<div class="${cls}"><div class="top"><span class="label">${esc(o.text)}</span><span class="num">${pct}%<small>${r.counts[i]} ${r.counts[i] === 1 ? 'vote' : 'votes'}</small></span></div><div class="track"><div class="fill" data-w="${pct}"></div></div></div>`;
+            }).join('')}
+          </div>
+          <p class="note">${mine.size ? '✓ marks your vote. ' : 'You did not vote on this one. '}${p.multi ? 'People could pick more than one answer, so percentages can add up to more than 100. ' : ''}Stay on this page for the next question.</p>
+        </div>`;
+      $('q').textContent = p.question;
+      requestAnimationFrame(() => requestAnimationFrame(() => app.querySelectorAll('.fill').forEach(f => f.style.width = f.dataset.w + '%')));
+    }
+
+    // ---- connection with automatic retry ----
+    function later(kind) {
+      clearTimeout(retryTimer); clearTimeout(openTimer);
+      if (kind) { phase = kind; screen(kind); }
+      const wait = Math.min(2000 + attempts * 1500, 10000); attempts++;
+      retryTimer = setTimeout(connectHost, wait);
+    }
+    function connectHost() {
+      clearTimeout(retryTimer); clearTimeout(openTimer);
+      if (!peer || peer.destroyed) return startPeer();
+      if (peer.disconnected) { try { peer.reconnect(); } catch { return startPeer(); } return; } // 'open' fires again, then we connect
+      if (conn) { try { conn.close(); } catch {} }
+      const c = conn = peer.connect(hostId, { metadata: { voter }, serialization: 'json', reliable: true });
+      openTimer = setTimeout(() => { if (c === conn && !c.open) { try { c.close(); } catch {} later('hostAway'); } }, 8000);
+      c.on('open', () => { if (c !== conn) return; clearTimeout(openTimer); attempts = 0; setNet('Connected', 'on'); try { c.send({ t: 'hello' }); } catch {} });
+      c.on('data', d => { if (c === conn) onData(d); });
+      c.on('close', () => { if (c !== conn) return; setNet('Reconnecting…', 'warn'); later(); });
+      c.on('error', () => { if (c !== conn) return; setNet('Reconnecting…', 'warn'); later(); });
+    }
+    async function startPeer() {
+      clearTimeout(retryTimer);
+      try { PeerCtor = PeerCtor || await loadPeer(); }
+      catch { setNet('Offline', ''); screen('failed'); retryTimer = setTimeout(startPeer, 6000); return; }
+      if (peer && !peer.destroyed) { try { peer.destroy(); } catch {} }
+      const me = peer = new PeerCtor({ debug: 0 });
+      me.on('open', () => { if (me === peer) connectHost(); });
+      me.on('disconnected', () => { if (me === peer && !me.destroyed && !(conn && conn.open)) later(); });
+      me.on('error', err => {
+        if (me !== peer) return;
+        const type = err && err.type;
+        if (type === 'peer-unavailable') { setNet('Waiting for host', 'warn'); later('hostAway'); }
+        else if (type === 'browser-incompatible') { setNet('', ''); app.innerHTML = '<div class="wrap"><h1 class="question">This browser can’t join.</h1><p class="note">Open the link in Chrome or Safari instead.</p></div>'; }
+        else { setNet('Offline', ''); later(navigator.onLine === false ? 'offline' : undefined); }
+      });
+    }
+    document.addEventListener('visibilitychange', () => {
+      // phones pause pages when the screen locks: reconnect straight away on return
+      if (document.visibilityState === 'visible' && !(conn && conn.open)) { attempts = 0; connectHost(); }
+    });
+    window.addEventListener('online', () => { attempts = 0; connectHost(); });
+    window.addEventListener('pagehide', () => { try { peer && peer.destroy(); } catch {} });
+
+    screen('connecting');
+    startPeer();
+  }
+}
+</script>
+</body>
+</html>
