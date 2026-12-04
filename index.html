@@ -175,6 +175,27 @@ body.present .keys { display: block; }
 .foot ol { padding-left: 20px; margin: 8px 0 0; display: grid; gap: 6px; }
 .foot .btns { display: flex; gap: 8px; flex-wrap: wrap; }
 
+/* import / export */
+.menuwrap { position: relative; }
+.menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 40; width: min(340px, 90vw); background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 6px; box-shadow: 0 16px 40px rgba(0,0,0,.22); display: grid; }
+.menu button { appearance: none; border: 0; background: transparent; text-align: left; padding: 10px 12px; border-radius: 10px; cursor: pointer; display: grid; gap: 2px; min-height: 44px; }
+.menu button:hover, .menu button:focus-visible { background: var(--panel); outline: none; }
+.menu b { font-weight: 600; } .menu span { font-size: 13px; color: var(--muted); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+dialog { border: 0; border-radius: 18px; padding: 0; width: min(560px, calc(100vw - 32px)); background: var(--bg); color: var(--ink); box-shadow: 12px 12px 0 var(--pink), 0 20px 60px rgba(0,0,0,.3); }
+dialog::backdrop { background: rgba(4, 20, 13, .55); }
+dialog form { padding: 24px; display: grid; gap: 14px; }
+dialog h2 { font-size: 26px; }
+dialog .sum { color: var(--muted); }
+dialog ul { margin: 0; padding: 12px 14px 12px 32px; background: var(--panel); border-radius: 12px; display: grid; gap: 4px; max-height: 220px; overflow: auto; }
+dialog li { overflow-wrap: anywhere; }
+dialog .skip { color: var(--danger); font-size: 14px; }
+dialog .skip ul { background: transparent; padding: 4px 0 0 20px; max-height: 120px; }
+dialog fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 6px 14px 8px; margin: 0; }
+dialog legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
+dialog .check input[type=radio] { accent-color: var(--green); }
+.dropping::after { content: 'Drop the file to import it'; position: fixed; inset: 12px; border: 4px dashed var(--green); border-radius: 22px; background: color-mix(in srgb, var(--bg) 85%, transparent); display: grid; place-items: center; font: 800 32px/1 var(--font); color: var(--green-ink); z-index: 60; pointer-events: none; }
+
 @media (max-width: 1100px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 980px) {
   .layout { grid-template-columns: 1fr; min-height: auto; }
@@ -230,7 +251,18 @@ body.present .keys { display: block; }
   <div class="spacer"></div>
   <div class="keys">Space: close voting / start next · Esc: leave full screen</div>
   <div class="actions" id="hostActions" hidden>
-    <button class="btn small" id="exportBtn">Export CSV</button>
+    <button class="btn small" id="importBtn" title="Questions from a spreadsheet, or a backup">Import</button>
+    <div class="menuwrap">
+      <button class="btn small" id="exportBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenu">Export ▾</button>
+      <div class="menu" id="exportMenu" role="menu" hidden>
+        <button role="menuitem" data-x="results"><b>Results</b><span>Spreadsheet (CSV) of every vote: answers, counts and percentages</span></button>
+        <button role="menuitem" data-x="questions"><b>Questions</b><span>CSV to edit in Excel and import again</span></button>
+        <button role="menuitem" data-x="backup"><b>Full backup</b><span>Everything, including results and the QR code, to restore here or on another computer</span></button>
+        <hr>
+        <button role="menuitem" data-x="template"><b>Blank question template</b><span>CSV with the columns to fill in</span></button>
+      </div>
+    </div>
+    <input type="file" id="importFile" accept=".csv,.json,.txt,text/csv,application/json" hidden>
     <button class="btn small green" id="presentBtn">Present</button>
   </div>
 </header>
@@ -304,6 +336,25 @@ body.present .keys { display: block; }
     </section>
   </aside>
 </div>
+
+<dialog id="importDlg" aria-labelledby="impTitle">
+  <form method="dialog">
+    <h2 id="impTitle">Import</h2>
+    <p class="sum" id="impSummary"></p>
+    <ul id="impList"></ul>
+    <div class="skip" id="impSkipped" hidden></div>
+    <fieldset id="impMode">
+      <legend>What to do with the votes already here</legend>
+      <label class="check"><input type="radio" name="impmode" value="add" checked> Keep them and add these</label>
+      <label class="check"><input type="radio" name="impmode" value="replace"> Replace everything (current votes and results are deleted)</label>
+    </fieldset>
+    <label class="check" id="impRoomRow"><input type="checkbox" id="impRoom"> Use the QR code from the backup, so codes you already shared keep working. Close the host screen on the old computer first.</label>
+    <div class="formbtns">
+      <button class="btn green" value="ok" id="impOk">Import</button>
+      <button class="btn ghost" value="cancel" id="impCancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
 
 <!-- ============ PHONE ============ -->
 <main id="voteApp" hidden></main>
@@ -2010,7 +2061,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
     const topText = p => { const max = Math.max(...p.results.counts); const t = p.options.filter((o, i) => p.results.counts[i] === max); return t.length > 1 ? 'tie' : t[0].text; };
     function renderList() {
       $('countChip').textContent = S.polls.length;
-      if (!S.polls.length) { $('items').innerHTML = '<p class="empty">No votes yet. Write a question above, then press “Save &amp; start” to go live, or “Save for later” to line up several.</p>'; return; }
+      if (!S.polls.length) { $('items').innerHTML = '<div class="empty"><p>No votes yet. Write a question above, then press “Save &amp; start” to go live, or “Save for later” to line up several.</p><p style="margin-top:10px">Prepared your questions in Excel? <button class="btn small ghost" data-a="import">Import them</button></p></div>'; return; }
       const lv = openPoll();
       $('items').innerHTML = S.polls.map(p => {
         const st = p.status === 'open' ? '<span class="chip live">Live</span>' : p.status === 'closed' ? '<span class="chip closed">Closed</span>' : '<span class="chip">Draft</span>';
@@ -2034,6 +2085,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
     }
     $('items').addEventListener('click', e => {
       const b = e.target.closest('button[data-a]'); if (!b) return;
+      if (b.dataset.a === 'import') return $('importFile').click();
       const p = findPoll(b.dataset.id); if (!p) return;
       const a = b.dataset.a, n = tally(p).voters;
       if (a === 'edit') return startEdit(p);
@@ -2085,14 +2137,185 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
     });
 
     // ---- header + footer buttons ----
-    $('exportBtn').onclick = () => {
-      const cell = v => { const s = String(v == null ? '' : v); const safe = /^[=+\-@]/.test(s) ? "'" + s : s; return /[",\n]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe; };
-      const rows = [['Vote #', 'Question', 'Answer', 'Votes', 'Percent of voters', 'Total voters', 'Multiple choice', 'Status', 'Opened', 'Closed']];
-      state.polls.forEach((p, i) => { const t = tally(p); p.options.forEach((o, j) => rows.push([i + 1, p.question, o.text, t.counts[j], t.voters ? (t.counts[j] / t.voters * 100).toFixed(1) + '%' : '0%', t.voters, p.multi ? 'yes' : 'no', p.status, p.openedAt ? new Date(p.openedAt).toLocaleString() : '', p.closedAt ? new Date(p.closedAt).toLocaleString() : ''])); });
-      const blob = new Blob(['﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `live-vote-results-${new Date().toISOString().slice(0, 10)}.csv`;
+    // ---- export ----
+    const csvCell = v => { const t = String(v == null ? '' : v); const safe = /^[=+\-@]/.test(t) ? "'" + t : t; return /[",\n\r;]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe; };
+    const toCsv = rows => '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+    const stamp = () => new Date().toISOString().slice(0, 10);
+    function download(name, text, type) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }
+    const QHEAD = ['Question', ...Array.from({ length: 10 }, (_, i) => 'Answer ' + (i + 1)), 'Several answers (yes/no)', 'Timer (seconds)'];
+    const pad = (arr, n) => arr.concat(Array(Math.max(0, n - arr.length)).fill(''));
+    const EXPORTS = {
+      results() {
+        if (!state.polls.length) return toast('No votes to export yet.');
+        const rows = [['Vote #', 'Question', 'Answer', 'Votes', 'Percent of voters', 'Total voters', 'Multiple choice', 'Status', 'Opened', 'Closed']];
+        state.polls.forEach((p, i) => { const t = tally(p); p.options.forEach((o, j) => rows.push([i + 1, p.question, o.text, t.counts[j], t.voters ? (t.counts[j] / t.voters * 100).toFixed(1) + '%' : '0%', t.voters, p.multi ? 'yes' : 'no', p.status, p.openedAt ? new Date(p.openedAt).toLocaleString() : '', p.closedAt ? new Date(p.closedAt).toLocaleString() : ''])); });
+        download(`live-vote-results-${stamp()}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
+      },
+      questions() {
+        if (!state.polls.length) return toast('No questions to export yet.');
+        const rows = [QHEAD, ...state.polls.map(p => [p.question, ...pad(p.options.map(o => o.text), 10), p.multi ? 'yes' : 'no', p.duration || ''])];
+        download(`live-vote-questions-${stamp()}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
+      },
+      template() {
+        const rows = [QHEAD,
+          ['Which day works best for the team outing?', ...pad(['Friday afternoon', 'Saturday morning', 'Sunday brunch'], 10), 'no', '60'],
+          ['Which snacks should we order? (example of several answers)', ...pad(['Fruit', 'Pastries', 'Chips', 'Nuts'], 10), 'yes', ''],
+          ['Should we keep the Friday stand-up?', ...pad(['Yes', 'No', 'Not sure'], 10), 'no', '']];
+        download('live-vote-question-template.csv', toCsv(rows), 'text/csv;charset=utf-8');
+      },
+      backup() {
+        if (!state.polls.length) return toast('Nothing to back up yet.');
+        const data = { app: 'live-vote', version: 1, exportedAt: new Date().toISOString(), room: roomId, key: roomKey, polls: state.polls, activeId: state.activeId };
+        download(`live-vote-backup-${stamp()}.json`, JSON.stringify(data), 'application/json');
+        toast('Backup saved. Keep it private: it holds the key in your QR code.');
+      },
     };
+    const menu = $('exportMenu');
+    const setMenu = open => { menu.hidden = !open; $('exportBtn').setAttribute('aria-expanded', String(open)); if (open) menu.querySelector('button').focus(); };
+    $('exportBtn').onclick = e => { e.stopPropagation(); setMenu(menu.hidden); };
+    menu.addEventListener('click', e => { const b = e.target.closest('button[data-x]'); if (!b) return; setMenu(false); EXPORTS[b.dataset.x](); });
+    document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.menuwrap')) setMenu(false); });
+    menu.addEventListener('keydown', e => {
+      const items = [...menu.querySelectorAll('button')]; const i = items.indexOf(document.activeElement);
+      if (e.key === 'Escape') { setMenu(false); $('exportBtn').focus(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+    });
+
+    // ---- import ----
+    function parseCsv(text) {
+      const first = text.split(/\r?\n/, 1)[0] || '';
+      const count = ch => first.split(ch).length - 1;
+      const delim = [',', ';', '\t'].sort((a, b) => count(b) - count(a))[0]; // Excel in many regions saves with ;
+      const rows = []; let row = [], field = '', q = false;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (q) { if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; } else field += c; }
+        else if (c === '"' && field === '') q = true;
+        else if (c === delim) { row.push(field); field = ''; }
+        else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(field); rows.push(row); row = []; field = ''; }
+        else field += c;
+      }
+      if (field !== '' || row.length) { row.push(field); rows.push(row); }
+      return rows.filter(r => r.some(c => c.trim()));
+    }
+    const unguard = v => String(v || '').trim().replace(/^'(?=[=+\-@])/, '');
+    const yes = v => /^(y|yes|ya|true|1|x|✓)$/i.test(String(v).trim());
+    const draft = v => ({ id: rid(8), ...v, status: 'draft', votes: {}, createdAt: Date.now() });
+    function pollsFromRows(rows) {
+      const polls = [], skipped = [];
+      let head = null;
+      if (rows.length && /^(question|pertanyaan|vote #)/i.test(rows[0][0].trim())) head = rows.shift().map(h => h.trim().toLowerCase());
+      if (head && head[0] === 'vote #') {
+        // a Results export: one row per answer, grouped by vote number
+        const groups = new Map();
+        for (const r of rows) { const k = r[0]; if (!groups.has(k)) groups.set(k, { question: unguard(r[1]), options: [], multi: yes(r[6]) }); groups.get(k).options.push(unguard(r[2])); }
+        for (const [k, g] of groups) { try { polls.push(draft(validate({ ...g, duration: 0 }))); } catch (e) { skipped.push(`Vote ${k}: ${e.message}`); } }
+        return { polls, skipped };
+      }
+      rows.forEach((r, i) => {
+        let multi = false, duration = 0; const answers = [];
+        r.forEach((cell, j) => {
+          if (j === 0) return;
+          const h = head ? head[j] || '' : '', v = unguard(cell);
+          if (/several|multi|beberapa/.test(h)) multi = yes(v);
+          else if (/timer|second|detik|duration|waktu/.test(h)) duration = parseInt(v, 10) || 0;
+          else if (v) answers.push(v);
+        });
+        try { polls.push(draft(validate({ question: unguard(r[0]), options: answers, multi, duration }))); }
+        catch (e) { skipped.push(`Row ${i + (head ? 2 : 1)}: ${e.message}`); }
+      });
+      return { polls, skipped };
+    }
+    const num = v => (typeof v === 'number' && isFinite(v) && v > 0 ? v : null);
+    function pollsFromBackup(obj) {
+      if (!obj || obj.app !== 'live-vote' || !Array.isArray(obj.polls)) throw new Error('This file is not a Live Vote backup.');
+      const polls = [], skipped = [];
+      obj.polls.forEach((p, i) => {
+        try {
+          if (!p || typeof p !== 'object') throw new Error('unreadable');
+          const v = validate({ question: p.question, options: (Array.isArray(p.options) ? p.options : []).map(o => o && o.text), multi: p.multi, duration: p.duration });
+          // keep the original answer ids so the saved votes still point at the right answers
+          const src = Array.isArray(p.options) ? p.options.filter(o => o && String(o.text || '').trim()) : [];
+          if (src.length === v.options.length) v.options.forEach((o, k) => { const id = src[k].id; if (typeof id === 'string' && /^[\w-]{1,24}$/.test(id)) o.id = id; });
+          if (new Set(v.options.map(o => o.id)).size !== v.options.length) v.options.forEach(o => o.id = rid(5));
+          const ids = new Set(v.options.map(o => o.id)), votes = {};
+          if (p.votes && typeof p.votes === 'object') for (const [vid, sel] of Object.entries(p.votes)) {
+            if (!/^[\w-]{6,40}$/.test(vid) || !Array.isArray(sel)) continue;
+            const pick = [...new Set(sel)].filter(x => ids.has(x));
+            if (pick.length && (v.multi || pick.length === 1)) votes[vid] = pick;
+          }
+          const started = p.status === 'open' || p.status === 'closed';
+          polls.push({ id: rid(8), ...v, status: started ? 'closed' : 'draft', votes: started ? votes : {}, createdAt: num(p.createdAt) || Date.now(),
+            openedAt: started ? num(p.openedAt) : null, closedAt: started ? (num(p.closedAt) || Date.now()) : null, closesAt: null });
+        } catch (e) { skipped.push(`Vote ${i + 1}: ${e.message}`); }
+      });
+      const room = typeof obj.room === 'string' && /^lv-[a-z0-9]{6,20}$/.test(obj.room) && KEY_RE.test(obj.key || '') ? { room: obj.room, key: obj.key } : null;
+      return { polls, skipped, room };
+    }
+
+    let pendingImport = null;
+    async function handleFile(file) {
+      if (!file) return;
+      $('importFile').value = '';
+      if (/\.xlsx?$|\.numbers$|\.ods$/i.test(file.name)) return toast('Save the spreadsheet as CSV first (File → Save As → CSV), then import that.');
+      if (file.size > 5 * 1024 * 1024) return toast('That file is too big to import.');
+      let imp;
+      try {
+        const text = (await file.text()).replace(/^﻿/, '').trim();
+        if (!text) throw new Error('That file is empty.');
+        if (/\.json$/i.test(file.name) || text.startsWith('{')) {
+          let obj; try { obj = JSON.parse(text); } catch { throw new Error('This file is not a Live Vote backup.'); }
+          imp = { kind: 'backup', ...pollsFromBackup(obj) };
+        } else imp = { kind: 'questions', ...pollsFromRows(parseCsv(text)) };
+      } catch (e) { return toast(e.message); }
+      pendingImport = imp;
+      const n = imp.polls.length, done = imp.polls.filter(p => p.status === 'closed').length;
+      $('impTitle').textContent = n ? (imp.kind === 'backup' ? 'Restore backup' : 'Import questions') : 'Nothing to import';
+      $('impSummary').textContent = !n ? `No usable questions were found in “${file.name}”.`
+        : imp.kind === 'backup' ? `${n} ${n === 1 ? 'vote' : 'votes'} from “${file.name}”${done ? `, ${done} with results` : ''}.`
+        : `${n} ${n === 1 ? 'question' : 'questions'} from “${file.name}”. They're added as drafts, ready to start.`;
+      $('impList').innerHTML = imp.polls.slice(0, 8).map(p => `<li>${esc(p.question)} <span class="chip">${p.options.length} answers${p.status === 'closed' ? ' · results' : ''}</span></li>`).join('') + (n > 8 ? `<li>…and ${n - 8} more</li>` : '');
+      $('impList').hidden = !n;
+      $('impSkipped').hidden = !imp.skipped.length;
+      $('impSkipped').innerHTML = imp.skipped.length ? `<b>Skipped ${imp.skipped.length}:</b><ul>${imp.skipped.slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}${imp.skipped.length > 6 ? `<li>…and ${imp.skipped.length - 6} more</li>` : ''}</ul>` : '';
+      $('impMode').hidden = !n || !state.polls.length;
+      $('importDlg').querySelector('input[value=add]').checked = true;
+      $('impRoomRow').hidden = !n || !imp.room || imp.room.room === roomId;
+      $('impRoom').checked = false;
+      $('impOk').hidden = !n;
+      $('impCancel').textContent = n ? 'Cancel' : 'Close';
+      $('importDlg').returnValue = '';
+      $('importDlg').showModal();
+    }
+    $('importDlg').addEventListener('close', () => {
+      const imp = pendingImport; pendingImport = null;
+      if ($('importDlg').returnValue !== 'ok' || !imp || !imp.polls.length) return;
+      const replace = $('importDlg').querySelector('input[name=impmode]:checked').value === 'replace' && state.polls.length;
+      const base = replace ? [] : state.polls;
+      if (base.length + imp.polls.length > LIMITS.maxPolls) return toast(`That would be more than ${LIMITS.maxPolls} votes. Delete some first, or choose Replace.`);
+      if (replace) state = { polls: [], activeId: null };
+      state.polls.push(...imp.polls);
+      save(); resetForm(); changed();
+      if (!$('impRoomRow').hidden && $('impRoom').checked && imp.room) {
+        roomId = imp.room.room; roomKey = imp.room.key;
+        store.set('lv-room', roomId); store.set('lv-key', roomKey);
+        refreshAddr(); startPeer();
+      }
+      toast(`Imported ${imp.polls.length} ${imp.polls.length === 1 ? 'vote' : 'votes'}`);
+    });
+    $('importBtn').onclick = () => $('importFile').click();
+    $('importFile').addEventListener('change', e => handleFile(e.target.files[0]));
+    // drop a file anywhere on the host screen
+    let dragDepth = 0;
+    const hasFiles = e => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
+    window.addEventListener('dragenter', e => { if (!hasFiles(e)) return; dragDepth++; document.body.classList.add('dropping'); });
+    window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dropping'); } });
+    window.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+    window.addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; document.body.classList.remove('dropping'); handleFile(e.dataTransfer.files[0]); });
     $('presentBtn').onclick = async () => { document.body.classList.add('present'); try { await document.documentElement.requestFullscreen(); } catch {} };
     document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('present'); });
     document.addEventListener('keydown', e => {
@@ -2113,7 +2336,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       refreshAddr(); startPeer();
     };
     $('wipeBtn').onclick = () => {
-      if (!confirm('Delete every vote and all results from this browser? This cannot be undone. Export a CSV first if you want to keep them.')) return;
+      if (!confirm('Delete every vote and all results from this browser? This cannot be undone. Use Export → Full backup first if you want to keep them.')) return;
       state = { polls: [], activeId: null }; save(); resetForm(); changed();
     };
 
