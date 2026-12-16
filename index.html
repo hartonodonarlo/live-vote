@@ -68,7 +68,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .bar { display: grid; gap: 6px; }
 .bar .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .bar .label { font-weight: 600; overflow-wrap: anywhere; }
-.bar .num { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar .num { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bar .num small { font-weight: 400; color: var(--muted); margin-left: 6px; font-size: .8em; }
 .bar .track { height: 18px; background: var(--panel); border-radius: 6px; overflow: hidden; }
 .bar .fill { height: 100%; width: 0; background: var(--bar); border-radius: 6px; transition: width .9s cubic-bezier(.2,.8,.2,1); }
@@ -140,6 +140,26 @@ body.present .keys { display: block; }
 .results .bar .label { font-size: clamp(17px, 1.6vw, 24px); }
 .results .bar .num { font-size: clamp(20px, 1.9vw, 28px); }
 .results .bar .track { height: clamp(20px, 2.4vw, 32px); }
+/* more than 10 answers: columns, with the counters and buttons above the list so they stay in reach */
+.many .main { display: flex; flex-direction: column; }
+.many .controls { margin: 16px 0 22px; }
+.many .big-q { font-size: clamp(26px, 3vw, 46px); margin: 10px 0 18px; }
+.field.many { align-items: start; grid-template-columns: minmax(200px, .5fr) minmax(0, 1.6fr); }
+.field.many .qr { align-self: start; position: sticky; top: 24px; }
+.field.many .answers { order: 1; }
+.field.many .ticket { padding: 8px 18px; }
+.field.many .ticket b { font-size: clamp(28px, 2.6vw, 42px); }
+.many .choices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); margin: 0; }
+.many .choices li { padding: 8px 12px; gap: 10px; font-size: clamp(15px, 1.15vw, 20px); line-height: 1.3; overflow-wrap: anywhere; }
+.many .choices li b { width: auto; min-width: 28px; height: 28px; padding: 0 5px; border-radius: 7px; font-size: 14px; }
+.many.huge .choices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 5px 8px; }
+.many.huge .choices li { padding: 3px 8px 3px 4px; gap: 8px; border-radius: 8px; font-size: clamp(14px, .9vw, 17px); }
+.many.huge .choices li b { height: 24px; font-size: 13px; }
+.many .bars { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px 24px; align-items: end; }
+.many .bar .label { font-size: clamp(15px, 1.1vw, 19px); line-height: 1.3; }
+.many .bar .num { font-size: clamp(16px, 1.2vw, 21px); }
+.many .bar .track { height: 12px; }
+.results.many .main > .controls { order: 1; } .results.many .main > .bars { order: 2; } .results.many .main > .fine { order: 3; }
 .mini-qr { background: #fff; border-radius: 16px; padding: 10px; border: 1px solid var(--line); display: grid; gap: 6px; justify-items: center; align-self: start; color: #111; text-align: center; font-size: 13px; }
 .fine { color: var(--muted); font-size: 14px; margin-top: 18px; }
 
@@ -149,6 +169,7 @@ body.present .keys { display: block; }
 .rail textarea, .rail input[type=text], .rail input[type=url], .rail select { width: 100%; border: 2px solid var(--line); border-radius: 10px; padding: 9px 12px; background: var(--bg); font-size: 16px; min-height: 44px; }
 .rail textarea { resize: vertical; min-height: 72px; }
 .optrow { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+#optList.long { max-height: 486px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; padding: 8px 4px 2px 6px; margin-bottom: 8px; }
 .optrow .letter { flex: none; width: 26px; text-align: center; font-weight: 800; color: var(--muted); }
 .icon { appearance: none; border: 0; background: transparent; width: 40px; height: 40px; border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 20px; flex: none; }
 .icon:hover { background: var(--line); color: var(--ink); }
@@ -202,7 +223,9 @@ dialog .check input[type=radio] { accent-color: var(--green); }
   .stage { overflow: visible; min-height: auto; }
   .rail { border-left: 0; border-top: 1px solid var(--line); max-height: none; position: static; overflow: visible; }
   .field { grid-template-columns: 1fr; }
+  .field.many { grid-template-columns: 1fr; }
   .field .qr { max-width: 300px; }
+  .field.many .qr { position: static; }
   .results { grid-template-columns: 1fr; }
   .mini-qr { display: none; }
 }
@@ -1623,7 +1646,9 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
   // ================= shared =================
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const L = i => String.fromCharCode(65 + i);
+  const MANY = 10; // above this many answers, screens switch to a compact layout
+  const L = (i, n) => n > 26 ? String(i + 1) : String.fromCharCode(65 + i); // A, B, C… or 1, 2, 3… for long lists
+  const order = (p, r) => { const ix = p.options.map((_, i) => i); return ix.length > MANY ? ix.sort((a, b) => r.counts[b] - r.counts[a] || a - b) : ix; }; // long results: most votes first
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -1714,7 +1739,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
   function hostMode() {
     $('hostApp').hidden = false; $('hostActions').hidden = false; $('joinBox').hidden = false;
     document.title = 'Host · Live Vote';
-    const LIMITS = { question: 200, option: 80, maxOptions: 10, maxPolls: 200 };
+    const LIMITS = { question: 200, option: 80, maxOptions: 100, maxPolls: 200 };
 
     let roomId = store.get('lv-room');
     let roomKey = store.get('lv-key');
@@ -1754,13 +1779,13 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       if (!question) throw new Error('Write a question.');
       const texts = body.options.map(t => clean(t, LIMITS.option)).filter(Boolean);
       if (texts.length < 2) throw new Error('Add at least two answers.');
-      if (texts.length > LIMITS.maxOptions) throw new Error('Up to ten answers per vote.');
+      if (texts.length > LIMITS.maxOptions) throw new Error(`Up to ${LIMITS.maxOptions} answers per vote.`);
       const lower = texts.map(t => t.toLowerCase());
       if (new Set(lower).size !== lower.length) throw new Error('Two answers are the same.');
       const prev = existing ? existing.options : [];
       return {
         question, multi: !!body.multi, duration: Math.max(0, Math.min(3600, Math.round(+body.duration || 0))),
-        options: texts.map(text => { const m = prev.find(o => o.text === text); return { id: m ? m.id : rid(5), text }; }),
+        options: texts.map(text => { const m = prev.find(o => o.text === text); return { id: m ? m.id : rid(8), text }; }),
       };
     }
     function closeOthers(poll) { for (const o of state.polls) if (o !== poll && o.status === 'open') doClose(o); }
@@ -1789,7 +1814,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       reset(p) { Object.assign(p, { status: 'draft', votes: {}, openedAt: null, closedAt: null, closesAt: null }); if (state.activeId === p.id) state.activeId = null; },
       show(p) { state.activeId = p.id; },
       duplicate(p) {
-        const c = { id: rid(8), question: p.question, options: p.options.map(o => ({ id: rid(5), text: o.text })), multi: p.multi, duration: p.duration, status: 'draft', votes: {}, createdAt: Date.now() };
+        const c = { id: rid(8), question: p.question, options: p.options.map(o => ({ id: rid(8), text: o.text })), multi: p.multi, duration: p.duration, status: 'draft', votes: {}, createdAt: Date.now() };
         state.polls.splice(state.polls.indexOf(p) + 1, 0, c);
       },
       clearScreen() { state.activeId = null; },
@@ -1913,7 +1938,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
     function render() { S = view(); renderStage(); renderList(); }
 
     // ---- stage ----
-    let stageSig = '', showLive = store.get('lv-showlive') === '1', editingId = null, tick = null;
+    let stageSig = '', stageKey = '', showLive = store.get('lv-showlive') === '1', editingId = null, tick = null;
     const active = () => S && S.polls.find(p => p.id === S.activeId);
     const nextDraft = () => S && S.polls.find(p => p.status === 'draft');
     const openPoll = () => S && S.polls.find(p => p.status === 'open');
@@ -1927,6 +1952,8 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
         if (p && p.status === 'open') drawOpen(p);
         else if (p && p.status === 'closed') drawResults(p);
         else drawIdle();
+        const key = p ? p.id + p.status : '';
+        if (key !== stageKey) { stageKey = key; $('stage').scrollTop = 0; }
       }
       updateStage();
     }
@@ -1963,23 +1990,27 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       if (nd) $('startNext').onclick = () => run('open', nd.id);
       else $('focusForm').onclick = () => $('question').focus();
     }
-    function barsHtml(p) {
+    function barsHtml(p, sorted) {
       const r = p.results; const max = Math.max(0, ...r.counts);
-      return p.options.map((o, i) => {
-        const pct = r.voters ? Math.round(r.counts[i] / r.voters * 100) : 0;
+      return (sorted ? order(p, r) : p.options.map((_, i) => i)).map(i => {
+        const o = p.options[i], pct = r.voters ? Math.round(r.counts[i] / r.voters * 100) : 0;
         return `<div class="bar${r.counts[i] === max && max > 0 ? ' win' : ''}" data-i="${i}"><div class="top"><span class="label">${esc(o.text)}</span><span class="num"><span data-pct>${pct}%</span><small data-cnt>${r.counts[i]} ${r.counts[i] === 1 ? 'vote' : 'votes'}</small></span></div><div class="track"><div class="fill" data-w="${pct}"></div></div></div>`;
       }).join('');
     }
     const animateBars = () => requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll('.stage .fill').forEach(f => f.style.width = f.dataset.w + '%')));
+    const sizeClass = p => p.options.length > 40 ? ' many huge' : p.options.length > MANY ? ' many' : '';
     function drawOpen(p) {
+      const n = p.options.length;
       $('stage').innerHTML = `
-        <div class="field">
+        <div class="field${sizeClass(p)}">
           ${qrCard(false)}
-          <div>
+          <div class="main">
             <div class="kick"><span class="chip live">Voting open</span><span>Vote ${p.number} of ${S.polls.length}</span>${p.multi ? '<span>· several answers allowed</span>' : ''}</div>
             <h1 class="big-q" id="bigQ"></h1>
+            <div class="answers">
             ${showLive ? `<div class="bars" id="liveBars">${barsHtml(p)}</div><div style="height:24px"></div>`
-                       : `<ol class="choices">${p.options.map((o, i) => `<li><b>${L(i)}</b><span>${esc(o.text)}</span></li>`).join('')}</ol>`}
+                       : `<ol class="choices">${p.options.map((o, i) => `<li><b>${L(i, n)}</b><span>${esc(o.text)}</span></li>`).join('')}</ol>`}
+            </div>
             <div class="live-row">
               <div class="ticket"><b data-votes>0</b><span>votes in</span></div>
               <div class="ticket pink"><b data-connected-n>0</b><span>phones connected</span></div>
@@ -2009,8 +2040,8 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       const share = r.voters ? Math.round(max / r.voters * 100) : 0;
       const nd = nextDraft(), lv = openPoll();
       $('stage').innerHTML = `
-        <div class="results">
-          <div>
+        <div class="results${sizeClass(p)}">
+          <div class="main">
             <div class="kick"><span class="chip closed">Results</span><span>Vote ${p.number} of ${S.polls.length}</span></div>
             <h1 class="big-q" id="bigQ"></h1>
             <div class="stats">
@@ -2019,7 +2050,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
               <div class="stat"><b>${share}%</b><span>${p.multi ? 'of voters picked it' : 'share of votes'}</span></div>
               <div class="stat"><b>${fmtDur(p.closedAt - p.openedAt)}</b><span>voting was open</span></div>
             </div>
-            <div class="bars">${barsHtml(p)}</div>
+            <div class="bars">${barsHtml(p, true)}</div>
             ${p.multi ? '<p class="fine">People could pick several answers, so percentages are out of all voters and can add up to more than 100.</p>' : ''}
             <div class="controls">
               ${lv ? `<button class="btn green" id="liveBtn">Back to the live vote</button>` : nd ? `<button class="btn green" id="nextBtn">Next vote: ${esc(short(nd.question, 40))}</button>` : `<button class="btn green" id="newBtn">Create the next vote</button>`}
@@ -2108,8 +2139,8 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       });
       return row;
     }
-    function addOpt(v) { if ($('optList').children.length >= 10) return toast('Up to ten answers per vote.'); const r = optRow(v); $('optList').appendChild(r); relabel(); r.querySelector('input').focus(); }
-    function relabel() { [...$('optList').children].forEach((r, i) => { r.querySelector('.letter').textContent = L(i); r.querySelector('input').setAttribute('aria-label', 'Answer ' + L(i)); }); }
+    function addOpt(v) { if ($('optList').children.length >= LIMITS.maxOptions) return toast(`Up to ${LIMITS.maxOptions} answers per vote.`); const r = optRow(v); $('optList').appendChild(r); relabel(); r.querySelector('input').focus(); }
+    function relabel() { const rows = [...$('optList').children], n = rows.length; $('optList').classList.toggle('long', n > MANY); rows.forEach((r, i) => { r.querySelector('.letter').textContent = L(i, n); r.querySelector('input').setAttribute('aria-label', 'Answer ' + L(i, n)); }); }
     function setOpts(list) { $('optList').innerHTML = ''; list.forEach(v => $('optList').appendChild(optRow(v))); relabel(); }
     function resetForm() {
       editingId = null; $('form').reset(); setOpts(['', '']);
@@ -2145,7 +2176,8 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     }
-    const QHEAD = ['Question', ...Array.from({ length: 10 }, (_, i) => 'Answer ' + (i + 1)), 'Several answers (yes/no)', 'Timer (seconds)'];
+    // settings come before the answers so they stay in view however many answer columns there are
+    const qhead = n => ['Question', 'Several answers (yes/no)', 'Timer (seconds)', ...Array.from({ length: n }, (_, i) => 'Answer ' + (i + 1))];
     const pad = (arr, n) => arr.concat(Array(Math.max(0, n - arr.length)).fill(''));
     const EXPORTS = {
       results() {
@@ -2156,14 +2188,16 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       },
       questions() {
         if (!state.polls.length) return toast('No questions to export yet.');
-        const rows = [QHEAD, ...state.polls.map(p => [p.question, ...pad(p.options.map(o => o.text), 10), p.multi ? 'yes' : 'no', p.duration || ''])];
+        const n = Math.max(10, ...state.polls.map(p => p.options.length));
+        const rows = [qhead(n), ...state.polls.map(p => [p.question, p.multi ? 'yes' : 'no', p.duration || '', ...pad(p.options.map(o => o.text), n)])];
         download(`live-vote-questions-${stamp()}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
       },
       template() {
-        const rows = [QHEAD,
-          ['Which day works best for the team outing?', ...pad(['Friday afternoon', 'Saturday morning', 'Sunday brunch'], 10), 'no', '60'],
-          ['Which snacks should we order? (example of several answers)', ...pad(['Fruit', 'Pastries', 'Chips', 'Nuts'], 10), 'yes', ''],
-          ['Should we keep the Friday stand-up?', ...pad(['Yes', 'No', 'Not sure'], 10), 'no', '']];
+        const n = LIMITS.maxOptions;
+        const rows = [qhead(n),
+          ['Which day works best for the team outing?', 'no', '60', ...pad(['Friday afternoon', 'Saturday morning', 'Sunday brunch'], n)],
+          ['Which snacks should we order? (example of several answers)', 'yes', '', ...pad(['Fruit', 'Pastries', 'Chips', 'Nuts'], n)],
+          ['Should we keep the Friday stand-up?', 'no', '', ...pad(['Yes', 'No', 'Not sure'], n)]];
         download('live-vote-question-template.csv', toCsv(rows), 'text/csv;charset=utf-8');
       },
       backup() {
@@ -2241,7 +2275,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
           // keep the original answer ids so the saved votes still point at the right answers
           const src = Array.isArray(p.options) ? p.options.filter(o => o && String(o.text || '').trim()) : [];
           if (src.length === v.options.length) v.options.forEach((o, k) => { const id = src[k].id; if (typeof id === 'string' && /^[\w-]{1,24}$/.test(id)) o.id = id; });
-          if (new Set(v.options.map(o => o.id)).size !== v.options.length) v.options.forEach(o => o.id = rid(5));
+          if (new Set(v.options.map(o => o.id)).size !== v.options.length) v.options.forEach(o => o.id = rid(8));
           const ids = new Set(v.options.map(o => o.id)), votes = {};
           if (p.votes && typeof p.votes === 'object') for (const [vid, sel] of Object.entries(p.votes)) {
             if (!/^[\w-]{6,40}$/.test(vid) || !Array.isArray(sel)) continue;
@@ -2392,7 +2426,7 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
       const first = phase !== 'live';
       phase = 'live';
       currentId = p ? p.id : null;
-      if (first || pollChanged || statusChanged) { currentStatus = p ? p.status : null; render(); }
+      if (first || pollChanged || statusChanged) { currentStatus = p ? p.status : null; render(); if (!first) window.scrollTo(0, 0); }
       else updateOpen();
     }
     function render() {
@@ -2494,8 +2528,8 @@ return {QRCode:M["index"],ECL:M["QRErrorCorrectLevel"]};})();</script>
             <div class="stat"><b>${top.length > 1 ? 'Tie' : topPct + '%'}</b><span>${top.length > 1 ? top.length + ' answers share the top spot' : top.length ? 'chose the top answer' : 'no votes'}</span></div>
           </div>
           <div class="bars">
-            ${p.options.map((o, i) => {
-              const pct = r.voters ? Math.round(r.counts[i] / r.voters * 100) : 0;
+            ${order(p, r).map(i => {
+              const o = p.options[i], pct = r.voters ? Math.round(r.counts[i] / r.voters * 100) : 0;
               const cls = ['bar', r.counts[i] === max && max > 0 ? 'win' : '', mine.has(o.id) ? 'mine' : ''].join(' ');
               return `<div class="${cls}"><div class="top"><span class="label">${esc(o.text)}</span><span class="num">${pct}%<small>${r.counts[i]} ${r.counts[i] === 1 ? 'vote' : 'votes'}</small></span></div><div class="track"><div class="fill" data-w="${pct}"></div></div></div>`;
             }).join('')}
